@@ -1,0 +1,32 @@
+KUBLY - app per iPhone (iOS 17 o successivo)
+
+COSA SERVE
+- Un Mac con Xcode 16 o successivo (gratis sul Mac App Store)
+- Un iPhone, il cavo USB e il tuo Apple ID
+
+INSTALLAZIONE
+1. Decomprimi il file e apri Kubly.xcodeproj.
+2. Xcode > Settings > Accounts: aggiungi il tuo Apple ID.
+3. Seleziona il progetto Kubly > Signing & Capabilities:
+   - in Team scegli il tuo nome;
+   - in Bundle Identifier sostituisci "esempio" con un testo tuo (es. it.pasquale.kubly).
+4. Collega l'iPhone, autorizza il computer, sceglilo in alto in Xcode.
+5. Sull'iPhone: Impostazioni > Privacy e sicurezza > Modalità sviluppatore > attiva.
+6. Premi il tasto Play in Xcode.
+7. Se l'iPhone blocca l'app: Impostazioni > Generali > VPN e gestione dispositivo > autorizza.
+
+Con un Apple ID gratuito l'app scade dopo 7 giorni: basta premere di nuovo Play.
+Per l'App Store serve l'iscrizione a pagamento all'Apple Developer Program.
+
+COSA FA QUESTA VERSIONE
+Foto con estrazione dell'oggetto, contenitori e luoghi, quantità, avviso doppioni,
+ricerca, etichette QR con anteprima e correzione, sezione Preziosi con Face ID.
+I dati restano sul telefono.
+
+NON ANCORA INCLUSO
+Compilazione automatica con AI, più oggetti in una foto, comandi Siri,
+importazione dei dati dal prototipo.
+
+SE AVEVI GIA' PROVATO "DOV'È?"
+Kubly è un'app nuova: i dati inseriti in "Dov'è?" non passano qui, e le etichette
+già stampate (dove://) non aprono Kubly: vanno ristampate.
