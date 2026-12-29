@@ -1,0 +1,20 @@
+name: Compila Kubly
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compila per il simulatore, senza firma
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project Kubly.xcodeproj -scheme Kubly \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tee build.log | grep -E "error:|warning:|BUILD" || { tail -40 build.log; exit 1; }
