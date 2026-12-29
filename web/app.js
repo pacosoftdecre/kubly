@@ -119,7 +119,7 @@ const rigaOggetto = (o) => h('a', { className: 'scheda', href: `#/oggetto/${o.id
 const rigaLuogo = (l) => {
   const n = palesi().filter((o) => percorso(o.posto).includes(l)).reduce((t, o) => t + o.quantita, 0)
   return h('a', { className: 'scheda', href: `#/luogo/${l.id}` },
-    miniatura(l.foto, TIPI[l.tipo][1]), h('div', null, h('b', null, l.nome), h('small', null, `${TIPI[l.tipo][0]} · ${n} pezzi`)), '›')
+    miniatura(l.foto, TIPI[l.tipo][1]), h('div', null, h('b', null, l.nome), h('small', null, `${TIPI[l.tipo][0]} · ${n} ${n === 1 ? 'pezzo' : 'pezzi'}`)), '›')
 }
 
 // ---------- foto ----------
