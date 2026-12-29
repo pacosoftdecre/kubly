@@ -1,0 +1,51 @@
+name: Manda a TestFlight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  testflight:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controlla che i quattro segreti ci siano
+        run: |
+          for v in TEAM_ID KEY_ID ISSUER_ID KEY_P8; do
+            [ -n "${!v}" ] || { echo "::error::Manca un segreto ($v): vedi TESTFLIGHT.md"; exit 1; }
+          done
+      - name: Usa Xcode 26
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+      - name: Scrive la chiave Apple
+        run: printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/chiave.p8"
+      - name: Compila l'archivio
+        run: |
+          set -o pipefail
+          xcodebuild -project Kubly.xcodeproj -scheme Kubly -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Kubly.xcarchive" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGNING_ALLOWED=NO archive > archive.log || { grep -E "error:" archive.log; tail -30 archive.log; exit 1; }
+      - name: Firma e carica su App Store Connect
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>teamID</key><string>$TEAM_ID</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Kubly.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/out" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/chiave.p8" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+      - name: Cancella la chiave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/chiave.p8"

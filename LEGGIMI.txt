@@ -9,7 +9,7 @@ INSTALLAZIONE
 2. Xcode > Settings > Accounts: aggiungi il tuo Apple ID.
 3. Seleziona il progetto Kubly > Signing & Capabilities:
    - in Team scegli il tuo nome;
-   - in Bundle Identifier sostituisci "esempio" con un testo tuo (es. it.pasquale.kubly).
+   - lascia il Bundle Identifier it.pacosoftdecre.kubly.
 4. Collega l'iPhone, autorizza il computer, sceglilo in alto in Xcode.
 5. Sull'iPhone: Impostazioni > Privacy e sicurezza > Modalità sviluppatore > attiva.
 6. Premi il tasto Play in Xcode.
