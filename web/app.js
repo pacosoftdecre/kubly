@@ -1,0 +1,584 @@
+'use strict'
+// Kubly: dove ho messo le cose. Tutto resta nel telefono (IndexedDB), nessun server.
+
+const TIPI = { spazio: ['Spazio', '🏠'], stanza: ['Stanza', '🛋️'], mobile: ['Mobile', '🗄️'], ripiano: ['Ripiano', '📚'], scatola: ['Scatola', '📦'] }
+const CATEGORIE = ['Utensili', 'Elettronica e cavi', 'Collezioni', 'Casa e cucina', 'Abbigliamento', 'Documenti', 'Sport e tempo libero', 'Preziosi', 'Altro']
+const PREFISSO = 'kubly:v1:'
+
+let db
+let luoghi = []
+let oggetti = []
+let sbloccato = false
+let scegliendoFile = false
+let bozza = null // inserimento a 3 passi
+let fotocamera = null
+
+// ---------- archivio ----------
+const promessa = (req) => new Promise((ok, no) => { req.onsuccess = () => ok(req.result); req.onerror = () => no(req.error) })
+
+async function apri() {
+  const req = indexedDB.open('kubly', 1)
+  req.onupgradeneeded = () => {
+    req.result.createObjectStore('luoghi', { keyPath: 'id' })
+    req.result.createObjectStore('oggetti', { keyPath: 'id' })
+  }
+  db = await promessa(req)
+  luoghi = await promessa(db.transaction('luoghi').objectStore('luoghi').getAll())
+  oggetti = await promessa(db.transaction('oggetti').objectStore('oggetti').getAll())
+}
+
+function scrivi(tabella, azione) {
+  return new Promise((ok, no) => {
+    const t = db.transaction(tabella, 'readwrite')
+    azione(t.objectStore(tabella))
+    t.oncomplete = () => ok()
+    t.onabort = t.onerror = () => { avvisa('Salvataggio non riuscito: memoria del telefono piena?'); no(t.error) }
+  })
+}
+
+async function salva(tabella, lista, record) {
+  await scrivi(tabella, (s) => s.put(record))
+  const i = lista.findIndex((x) => x.id === record.id)
+  if (i < 0) lista.push(record)
+  else lista[i] = record
+}
+
+async function elimina(tabella, lista, id) {
+  await scrivi(tabella, (s) => s.delete(id))
+  lista.splice(lista.findIndex((x) => x.id === id), 1)
+}
+
+const nuovoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
+
+// ---------- dati ----------
+const luogo = (id) => luoghi.find((l) => l.id === id)
+const oggetto = (id) => oggetti.find((o) => o.id === id)
+const percorso = (id) => {
+  const giro = []
+  for (let l = luogo(id); l && !giro.includes(l); l = luogo(l.genitore)) giro.unshift(l)
+  return giro
+}
+const dove = (id) => percorso(id).map((l) => l.nome).join(' › ') || 'Senza posto'
+const figli = (id) => luoghi.filter((l) => (l.genitore || null) === id).sort((a, b) => a.nome.localeCompare(b.nome))
+const palesi = () => oggetti.filter((o) => !o.segreto).sort((a, b) => b.creato - a.creato)
+const titolo = (o) => (o.quantita > 1 ? `${o.nome} × ${o.quantita}` : o.nome)
+const piano = (s) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+const stessoNome = (nome, segreto) => oggetti.find((o) => o.segreto === segreto && piano(o.nome) === piano(nome.trim()))
+const separa = (testo) => [...new Set(testo.split(',').map((t) => t.trim()).filter(Boolean))]
+
+// ---------- pagina ----------
+function h(tag, attributi, ...dentro) {
+  const el = document.createElement(tag)
+  for (const [k, v] of Object.entries(attributi || {})) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
+    else if (k in el && k !== 'list') el[k] = v
+    else el.setAttribute(k, v)
+  }
+  el.append(...dentro.flat(Infinity).filter((x) => x !== null && x !== undefined && x !== false))
+  return el
+}
+
+const $ = (id) => document.getElementById(id)
+const vai = (rotta) => { location.hash = rotta }
+
+function avvisa(testo) {
+  const a = $('avviso')
+  a.textContent = testo
+  a.hidden = false
+  clearTimeout(a.timer)
+  a.timer = setTimeout(() => { a.hidden = true }, 3000)
+}
+
+function mostra(intestazione, contenuto, { indietro = true, azioni = [] } = {}) {
+  $('testa').replaceChildren(
+    ...[indietro && h('button', { className: 'icona', ariaLabel: 'Indietro', onclick: () => history.back() }, '←'),
+      h('h1', null, intestazione), ...azioni].filter(Boolean))
+  $('vista').replaceChildren(...[contenuto].flat(Infinity).filter(Boolean))
+}
+
+const campo = (nome, controllo) => h('label', null, nome, controllo)
+const spunta = (nome, attivo, cambia) => h('label', { className: 'spunta' }, h('input', { type: 'checkbox', checked: attivo, onchange: (e) => cambia(e.target.checked) }), nome)
+const scelta = (valori, attuale, cambia) => {
+  const s = h('select', { onchange: (e) => cambia(e.target.value) }, valori.map(([v, t]) => h('option', { value: v }, t)))
+  s.value = attuale
+  return s
+}
+const tuttiILuoghi = () => [['', 'Senza posto'], ...luoghi.map((l) => [l.id, dove(l.id)]).sort((a, b) => a[1].localeCompare(b[1]))]
+const miniatura = (foto, segno) => (foto ? h('img', { className: 'mini', src: foto, alt: '' }) : h('span', { className: 'mini' }, segno))
+const ingrandisci = (foto) => h('img', {
+  className: 'foto', src: foto, alt: 'Foto, tocca per ingrandire',
+  onclick: () => {
+    const grande = h('img', { className: 'intero', src: foto, alt: '', onclick: () => grande.remove() })
+    document.body.append(grande)
+  },
+})
+
+const rigaOggetto = (o) => h('a', { className: 'scheda', href: `#/oggetto/${o.id}` },
+  miniatura(o.foto, '🔹'), h('div', null, h('b', null, titolo(o)), h('small', null, dove(o.posto))), o.preferito && h('span', null, '★'))
+
+const rigaLuogo = (l) => {
+  const n = palesi().filter((o) => percorso(o.posto).includes(l)).reduce((t, o) => t + o.quantita, 0)
+  return h('a', { className: 'scheda', href: `#/luogo/${l.id}` },
+    miniatura(l.foto, TIPI[l.tipo][1]), h('div', null, h('b', null, l.nome), h('small', null, `${TIPI[l.tipo][0]} · ${n} pezzi`)), '›')
+}
+
+// ---------- foto ----------
+async function riduci(file) {
+  const immagine = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const k = Math.min(1, 1400 / Math.max(immagine.width, immagine.height))
+  const tela = h('canvas', { width: Math.round(immagine.width * k), height: Math.round(immagine.height * k) })
+  const c = tela.getContext('2d')
+  c.fillStyle = '#fff'
+  c.fillRect(0, 0, tela.width, tela.height)
+  c.drawImage(immagine, 0, 0, tela.width, tela.height)
+  return tela.toDataURL('image/jpeg', 0.82)
+}
+
+function tastoFoto(testo, usa, { macchina = false, molte = false } = {}) {
+  const input = h('input', {
+    type: 'file', accept: 'image/*', multiple: molte, hidden: true,
+    onchange: async (e) => {
+      scegliendoFile = false
+      const foto = []
+      for (const f of e.target.files) {
+        try { foto.push(await riduci(f)) } catch { avvisa('Una foto non si apre: salto.') }
+      }
+      e.target.value = ''
+      if (foto.length) usa(foto)
+    },
+  })
+  if (macchina) input.setAttribute('capture', 'environment')
+  return h('button', { type: 'button', onclick: () => { scegliendoFile = true; input.click() } }, testo, input)
+}
+
+// ---------- viste ----------
+function home() {
+  const elenco = h('div')
+  const cerca = (testo) => {
+    const vuote = ['dove', 'ho', 'messo', 'il', 'lo', 'la', 'i', 'gli', 'le', 'un', 'una']
+    const parole = piano(testo).split(/[\s?]+/).filter((p) => p && !vuote.includes(p))
+    if (!parole.length) {
+      const preferiti = palesi().filter((o) => o.preferito)
+      elenco.replaceChildren(...[
+        preferiti.length && [h('h3', null, 'Preferiti'), preferiti.map(rigaOggetto)],
+        h('h3', null, 'I miei spazi'), figli(null).map(rigaLuogo),
+        h('button', { className: 'testo', onclick: () => vai('#/luogo-nuovo') }, '+ Nuovo spazio'),
+        h('h3', null, 'Aggiunti di recente'), palesi().slice(0, 10).map(rigaOggetto),
+        !palesi().length && h('p', null, 'Ancora nessun oggetto. Tocca + per aggiungere i primi.'),
+      ].flat(Infinity).filter(Boolean))
+      return
+    }
+    const trovati = palesi().filter((o) => {
+      const t = piano([o.nome, o.dettagli, o.categoria, o.etichette.join(' '), dove(o.posto)].join(' '))
+      return parole.every((p) => t.includes(p))
+    })
+    elenco.replaceChildren(h('h3', null, `${trovati.length} risultati`), ...trovati.map(rigaOggetto))
+  }
+  cerca('')
+  mostra('Kubly', [h('input', { type: 'search', placeholder: 'Dove ho messo il trapano?', ariaLabel: 'Cerca', oninput: (e) => cerca(e.target.value) }), elenco],
+    { indietro: false, azioni: [h('button', { className: 'testo', onclick: () => vai('#/scansiona') }, 'Scansiona QR')] })
+}
+
+function vistaLuogo(id) {
+  const l = luogo(id)
+  if (!l) return vai('#/')
+  const dentro = palesi().filter((o) => o.posto === id)
+  const altri = palesi().filter((o) => o.posto !== id)
+  const vuoto = !figli(id).length && !oggetti.some((o) => o.posto === id)
+  mostra(l.nome, [
+    l.foto && ingrandisci(l.foto),
+    h('p', null, `${TIPI[l.tipo][0]} · ${dove(id)}`),
+    figli(id).length > 0 && [h('h3', null, 'Dentro ci sono'), figli(id).map(rigaLuogo)],
+    h('h3', null, 'Oggetti'), dentro.map(rigaOggetto), !dentro.length && h('p', null, 'Nessun oggetto direttamente qui.'),
+    h('div', { className: 'fila' },
+      h('button', { className: 'pieno', onclick: () => { bozza = null; vai(`#/aggiungi/${id}`) } }, '+ Oggetti qui'),
+      h('button', { onclick: () => vai(`#/luogo-nuovo/${id}`) }, '+ Posto qui dentro')),
+    altri.length > 0 && campo('Metti qui un oggetto già salvato', scelta(
+      [['', 'Scegli…'], ...altri.map((o) => [o.id, `${titolo(o)} (${dove(o.posto)})`])], '',
+      async (v) => { if (v) { await salva('oggetti', oggetti, { ...oggetto(v), posto: id }); disegna() } })),
+    vuoto && h('button', {
+      className: 'testo pericolo', onclick: async () => {
+        if (!confirm(`Eliminare «${l.nome}»?`)) return
+        await elimina('luoghi', luoghi, id)
+        vai(l.genitore ? `#/luogo/${l.genitore}` : '#/')
+      },
+    }, 'Elimina'),
+  ], { azioni: [
+    h('button', { className: 'testo', onclick: () => vai(`#/luogo-modifica/${id}`) }, 'Modifica'),
+    h('button', { className: 'testo', onclick: () => vai(`#/qr/${id}`) }, 'QR'),
+  ] })
+}
+
+function moduloLuogo(id, genitore) {
+  const esistente = id && luogo(id)
+  const predefinito = !genitore ? 'spazio' : ({ spazio: 'stanza', stanza: 'mobile', mobile: 'ripiano' }[luogo(genitore)?.tipo] || 'scatola')
+  const d = esistente ? { ...esistente } : { id: nuovoId(), nome: '', tipo: predefinito, genitore: genitore || null, foto: null }
+  // un posto non può finire dentro se stesso
+  const possibili = tuttiILuoghi().filter(([v]) => !v || !percorso(v).some((l) => l.id === d.id))
+  possibili[0] = ['', 'Nessuno (è uno spazio)']
+  const anteprima = h('div', null, d.foto && h('img', { className: 'foto', src: d.foto, alt: '' }))
+  const usa = ([f]) => { d.foto = f; anteprima.replaceChildren(h('img', { className: 'foto', src: f, alt: '' })) }
+  mostra(esistente ? 'Modifica posto' : 'Nuovo posto', h('form', {
+    onsubmit: async (e) => {
+      e.preventDefault()
+      d.nome = d.nome.trim()
+      if (!d.nome) return
+      await salva('luoghi', luoghi, d)
+      history.back()
+    },
+  },
+  campo('Nome', h('input', { value: d.nome, required: true, placeholder: 'es. Armadio camera', oninput: (e) => { d.nome = e.target.value } })),
+  campo('Tipo', scelta(Object.entries(TIPI).map(([k, v]) => [k, v[0]]), d.tipo, (v) => { d.tipo = v })),
+  campo('Si trova in', scelta(possibili, d.genitore || '', (v) => { d.genitore = v || null })),
+  anteprima,
+  h('div', { className: 'fila' }, tastoFoto('Scatta foto', usa, { macchina: true }), tastoFoto('Dalla galleria', usa)),
+  h('div', { className: 'fila' }, h('button', { className: 'pieno' }, 'Salva'))))
+}
+
+// ---------- inserimento in 3 passi ----------
+const rigaBozza = (foto = null) => ({ id: nuovoId(), nome: '', foto, quantita: 1, categoria: 'Altro', etichette: '', dettagli: '', preferito: false, somma: false, posto: undefined })
+
+function aggiungi(postoIniziale, segreto) {
+  bozza ||= { passo: 1, righe: [], posto: postoIniziale || '', segreto }
+  const b = bozza
+  const testa = (n, nome) => [
+    h('div', { className: 'passi' }, [1, 2, 3].map((i) => h('i', { className: i <= n ? 'fatto' : '' }))),
+    h('small', null, `Passo ${n} di 3 · ${nome}`)]
+  const passo = (n) => { b.passo = n; disegna(); scrollTo(0, 0) }
+
+  if (b.passo === 1) {
+    const avanti = h('button', { className: 'pieno', onclick: () => passo(2) }, 'Avanti')
+    const controlla = () => { avanti.disabled = !b.righe.length || b.righe.some((r) => !r.nome.trim()) }
+    const conFoto = (foto) => { b.righe.push(...foto.map((f) => rigaBozza(f))); disegna() }
+    controlla()
+    mostra('Nuovi oggetti', [
+      testa(1, 'Oggetti'), h('h2', null, 'Prepara i tuoi oggetti'), h('p', null, 'Aggiungi le foto, o parti da un nome. Il posto lo scegli dopo.'),
+      h('div', { className: 'fila' }, tastoFoto('📷 Scatta', conFoto, { macchina: true }), tastoFoto('🖼 Galleria', conFoto, { molte: true })),
+      h('button', { className: 'testo', onclick: () => { b.righe.push(rigaBozza()); disegna() } }, '+ Solo il nome'),
+      b.righe.length > 0 && h('h3', null, `${b.righe.length} da salvare`),
+      b.righe.map((r) => h('div', { className: 'scheda' }, miniatura(r.foto, '🔹'),
+        h('div', null, h('input', { value: r.nome, placeholder: 'Nome oggetto', ariaLabel: 'Nome oggetto', oninput: (e) => { r.nome = e.target.value; controlla() } })),
+        h('button', { className: 'icona', ariaLabel: 'Togli', onclick: () => { b.righe.splice(b.righe.indexOf(r), 1); disegna() } }, '✕'))),
+      h('div', { className: 'fila' }, avanti),
+    ])
+  } else if (b.passo === 2) {
+    const nome = h('input', { placeholder: 'Nome del nuovo posto', ariaLabel: 'Nome del nuovo posto' })
+    const tipo = { v: !b.posto ? 'spazio' : ({ spazio: 'stanza', stanza: 'mobile', mobile: 'ripiano' }[luogo(b.posto)?.tipo] || 'scatola') }
+    mostra('Nuovi oggetti', [
+      testa(2, 'Posto'), h('h2', null, 'Dove vanno?'), h('p', null, 'Un posto per tutti. Nel riepilogo puoi cambiarne uno alla volta.'),
+      h('div', { className: 'codice' }, dove(b.posto)),
+      b.posto && h('button', { className: 'testo', onclick: () => { b.posto = luogo(b.posto).genitore || ''; disegna() } }, '↑ Livello sopra'),
+      figli(b.posto || null).map((l) => h('button', { className: 'scheda', onclick: () => { b.posto = l.id; disegna() } },
+        miniatura(l.foto, TIPI[l.tipo][1]), h('div', null, l.nome), '›')),
+      h('h3', null, 'Crea un posto qui'),
+      h('div', { className: 'fila' }, nome, scelta(Object.entries(TIPI).map(([k, v]) => [k, v[0]]), tipo.v, (v) => { tipo.v = v })),
+      h('button', {
+        className: 'testo', onclick: async () => {
+          if (!nome.value.trim()) return nome.focus()
+          const l = { id: nuovoId(), nome: nome.value.trim(), tipo: tipo.v, genitore: b.posto || null, foto: null }
+          await salva('luoghi', luoghi, l)
+          b.posto = l.id
+          disegna()
+        },
+      }, '+ Crea e scegli'),
+      h('div', { className: 'fila' }, h('button', { onclick: () => passo(1) }, 'Indietro'), h('button', { className: 'pieno', onclick: () => passo(3) }, 'Avanti')),
+    ], { indietro: false })
+  } else {
+    mostra('Nuovi oggetti', [
+      testa(3, 'Riepilogo'), h('h2', null, 'Controlla e salva'),
+      b.righe.map((r) => {
+        const doppio = stessoNome(r.nome, b.segreto)
+        return h('div', { className: 'scheda' }, h('div', null,
+          r.foto && ingrandisci(r.foto),
+          campo('Nome', h('input', { value: r.nome, oninput: (e) => { r.nome = e.target.value } })),
+          doppio && spunta(`«${doppio.nome}» c’è già (${dove(doppio.posto)}): somma la quantità a quello`, r.somma, (v) => { r.somma = v }),
+          campo('Posto', scelta(tuttiILuoghi(), r.posto ?? b.posto, (v) => { r.posto = v })),
+          campo('Quantità', h('input', { type: 'number', min: 1, inputMode: 'numeric', value: r.quantita, oninput: (e) => { r.quantita = e.target.value } })),
+          campo('Categoria', scelta(CATEGORIE.map((c) => [c, c]), r.categoria, (v) => { r.categoria = v })),
+          campo('Etichette, separate da virgola', h('input', { value: r.etichette, placeholder: 'Documenti, Viaggio', oninput: (e) => { r.etichette = e.target.value } })),
+          campo('Descrizione', h('textarea', { value: r.dettagli, rows: 2, oninput: (e) => { r.dettagli = e.target.value } })),
+          spunta('★ Preferito', r.preferito, (v) => { r.preferito = v })))
+      }),
+      spunta('🔒 Sono preziosi (nascosti dietro il PIN)', b.segreto, (v) => { b.segreto = v; disegna() }),
+      h('div', { className: 'fila' }, h('button', { onclick: () => passo(2) }, 'Indietro'),
+        h('button', {
+          className: 'pieno', onclick: async (e) => {
+            if (b.righe.some((r) => !r.nome.trim())) return avvisa('Manca il nome di un oggetto.')
+            e.target.disabled = true
+            for (const r of b.righe) {
+              const quantita = Math.max(1, Math.round(Number(r.quantita)) || 1)
+              const doppio = r.somma && stessoNome(r.nome, b.segreto)
+              await salva('oggetti', oggetti, doppio
+                ? { ...doppio, quantita: doppio.quantita + quantita }
+                : { id: r.id, nome: r.nome.trim(), foto: r.foto, quantita, categoria: r.categoria, etichette: separa(r.etichette), dettagli: r.dettagli, preferito: r.preferito, segreto: b.segreto, posto: r.posto ?? b.posto, creato: Date.now() })
+            }
+            avvisa(`Salvati: ${b.righe.length}`)
+            const meta = b.segreto ? '#/preziosi' : b.posto ? `#/luogo/${b.posto}` : '#/'
+            bozza = null
+            location.replace(meta)
+          },
+        }, 'Salva tutto')),
+    ], { indietro: false })
+  }
+}
+
+// ---------- scheda oggetto ----------
+function vistaOggetto(id) {
+  const o = oggetto(id)
+  if (!o) return vai('#/')
+  if (o.segreto && !sbloccato) return serratura()
+  mostra('Dettagli', [
+    o.foto && ingrandisci(o.foto),
+    h('div', { className: 'fila' }, h('h2', null, titolo(o)),
+      h('button', {
+        className: 'icona', style: 'flex:none', ariaLabel: 'Preferito', ariaPressed: String(o.preferito),
+        onclick: async () => { await salva('oggetti', oggetti, { ...o, preferito: !o.preferito }); disegna() },
+      }, o.preferito ? '★' : '☆')),
+    h('a', { className: 'scheda', href: o.posto ? `#/luogo/${o.posto}` : `#/modifica/${id}` }, h('div', null, h('small', null, 'Dove si trova'), dove(o.posto)), '›'),
+    o.etichette.length > 0 && h('div', { className: 'scheda' }, h('div', null, h('small', null, 'Etichette'), h('div', { className: 'pillole' }, o.etichette.map((t) => h('span', null, t))))),
+    h('div', { className: 'scheda' }, h('div', null, h('small', null, o.categoria), o.dettagli || 'Nessuna descrizione')),
+    h('button', {
+      className: 'testo pericolo', onclick: async () => {
+        if (!confirm(`Eliminare «${o.nome}»?`)) return
+        await elimina('oggetti', oggetti, id)
+        history.back()
+      },
+    }, 'Elimina oggetto'),
+  ], { azioni: [
+    h('button', { className: 'testo', onclick: () => vai(`#/modifica/${id}`) }, 'Modifica'),
+    h('button', { className: 'testo', onclick: () => vai(`#/qr-oggetto/${id}`) }, 'QR'),
+  ] })
+}
+
+function modificaOggetto(id) {
+  if (!oggetto(id)) return vai('#/')
+  if (oggetto(id).segreto && !sbloccato) return serratura()
+  const d = { ...oggetto(id), testo: oggetto(id).etichette.join(', ') }
+  const anteprima = h('div', null, d.foto && h('img', { className: 'foto', src: d.foto, alt: '' }))
+  const usa = ([f]) => { d.foto = f; anteprima.replaceChildren(h('img', { className: 'foto', src: f, alt: '' })) }
+  mostra('Modifica', h('form', {
+    onsubmit: async (e) => {
+      e.preventDefault()
+      const { testo, ...o } = d
+      if (!o.nome.trim()) return
+      await salva('oggetti', oggetti, { ...o, nome: o.nome.trim(), etichette: separa(testo), quantita: Math.max(1, Math.round(Number(o.quantita)) || 1) })
+      history.back()
+    },
+  },
+  anteprima,
+  h('div', { className: 'fila' }, tastoFoto('Scatta foto', usa, { macchina: true }), tastoFoto('Dalla galleria', usa)),
+  campo('Nome', h('input', { value: d.nome, required: true, oninput: (e) => { d.nome = e.target.value } })),
+  campo('Posto', scelta(tuttiILuoghi(), d.posto, (v) => { d.posto = v })),
+  campo('Quantità', h('input', { type: 'number', min: 1, value: d.quantita, oninput: (e) => { d.quantita = e.target.value } })),
+  campo('Categoria', scelta(CATEGORIE.map((c) => [c, c]), d.categoria, (v) => { d.categoria = v })),
+  campo('Etichette, separate da virgola', h('input', { value: d.testo, oninput: (e) => { d.testo = e.target.value } })),
+  campo('Descrizione', h('textarea', { value: d.dettagli, rows: 3, oninput: (e) => { d.dettagli = e.target.value } })),
+  spunta('🔒 Oggetto prezioso', d.segreto, (v) => { d.segreto = v }),
+  h('div', { className: 'fila' }, h('button', { className: 'pieno' }, 'Salva'))))
+}
+
+// ---------- QR: prima l'anteprima, si corregge, poi parte ----------
+function disegnaEtichetta(codice, nome) {
+  const qr = qrcode(0, 'M')
+  qr.addData(codice)
+  qr.make()
+  const tela = h('canvas', { width: 600, height: 720 })
+  const c = tela.getContext('2d')
+  c.fillStyle = '#fff'
+  c.fillRect(0, 0, 600, 720)
+  c.fillStyle = '#000'
+  const n = qr.getModuleCount()
+  const passo = Math.floor(520 / n)
+  const x0 = (600 - passo * n) / 2
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (qr.isDark(r, k)) c.fillRect(x0 + k * passo, 40 + r * passo, passo, passo)
+  c.textAlign = 'center'
+  let corpo = 56
+  do { c.font = `bold ${corpo}px system-ui, sans-serif`; corpo -= 2 } while (c.measureText(nome).width > 560 && corpo > 28)
+  c.fillText(nome, 300, 630, 560)
+  c.font = '30px system-ui, sans-serif'
+  c.fillText('Kubly', 300, 686)
+  return tela.toDataURL('image/png')
+}
+
+function vistaQr(tipo, id) {
+  const cosa = tipo === 'o' ? oggetto(id) : luogo(id)
+  if (!cosa) return vai('#/')
+  if (cosa.segreto && !sbloccato) return serratura()
+  const codice = `${PREFISSO}${tipo}:${id}`
+  let testo = cosa.nome
+  const immagine = h('img', { className: 'etichetta', src: disegnaEtichetta(codice, testo), alt: 'Anteprima etichetta' })
+  mostra('Etichetta QR', [
+    immagine,
+    campo('Testo sull’etichetta', h('input', { value: testo, oninput: (e) => { testo = e.target.value; immagine.src = disegnaEtichetta(codice, testo) } })),
+    h('div', { className: 'codice' }, codice),
+    h('div', { className: 'fila' },
+      h('button', { onclick: async () => { try { await navigator.clipboard.writeText(codice); avvisa('Codice copiato') } catch { avvisa('Copia non riuscita') } } }, 'Copia codice'),
+      h('button', {
+        className: 'pieno', onclick: async () => {
+          const file = new File([await (await fetch(immagine.src)).blob()], 'etichetta.png', { type: 'image/png' })
+          if (navigator.canShare?.({ files: [file] })) navigator.share({ files: [file] }).catch(() => {})
+          else h('a', { href: immagine.src, download: 'etichetta.png' }).click()
+        },
+      }, 'Condividi')),
+    h('div', { className: 'fila' }, h('button', { onclick: () => print() }, 'Stampa'), h('button', { onclick: () => history.back() }, 'Ho finito')),
+  ])
+}
+
+function apriCodice(codice) {
+  const m = codice.trim().match(/^kubly:v1:([lo]):([a-z0-9]+)$/)
+  if (!m || !(m[1] === 'o' ? oggetto(m[2]) : luogo(m[2]))) return avvisa('Codice non riconosciuto su questo telefono.')
+  location.replace(m[1] === 'o' ? `#/oggetto/${m[2]}` : `#/luogo/${m[2]}`)
+}
+
+function spegni() {
+  fotocamera?.getTracks().forEach((t) => t.stop())
+  fotocamera = null
+}
+
+async function scansiona() {
+  const video = h('video', { muted: true, autoplay: true, playsInline: true })
+  const stato = h('p', null, 'Inquadra il QR di un’etichetta Kubly.')
+  const scritto = h('input', { placeholder: 'kubly:v1:…', ariaLabel: 'Codice' })
+  mostra('Scansiona', [video, stato, campo('Oppure incolla il codice', scritto), h('button', { onclick: () => apriCodice(scritto.value) }, 'Apri')])
+  try {
+    const flusso = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
+    if (location.hash !== '#/scansiona') return flusso.getTracks().forEach((t) => t.stop())
+    fotocamera = flusso
+    video.srcObject = flusso
+  } catch {
+    stato.textContent = 'Fotocamera non disponibile: consenti l’accesso, o incolla il codice.'
+    return
+  }
+  const tela = h('canvas')
+  const leggi = () => {
+    if (!fotocamera || !video.isConnected) return
+    if (video.videoWidth) {
+      tela.width = video.videoWidth
+      tela.height = video.videoHeight
+      const c = tela.getContext('2d', { willReadFrequently: true })
+      c.drawImage(video, 0, 0)
+      const letto = jsQR(c.getImageData(0, 0, tela.width, tela.height).data, tela.width, tela.height)
+      if (letto?.data.startsWith(PREFISSO)) { spegni(); return apriCodice(letto.data) }
+    }
+    setTimeout(leggi, 200)
+  }
+  leggi()
+}
+
+// ---------- preziosi ----------
+async function impronta(pin) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`kubly:${pin}`))
+  return Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('')
+}
+
+function serratura() {
+  const salvato = localStorage.getItem('kubly-pin')
+  const pin = h('input', { type: 'password', inputMode: 'numeric', autocomplete: 'off', placeholder: 'PIN', ariaLabel: 'PIN', minLength: 4, required: true })
+  mostra('Preziosi', h('form', {
+    onsubmit: async (e) => {
+      e.preventDefault()
+      const x = await impronta(pin.value)
+      if (salvato && x !== salvato) { pin.value = ''; return avvisa('PIN sbagliato') }
+      if (!salvato) localStorage.setItem('kubly-pin', x)
+      sbloccato = true
+      disegna()
+    },
+  },
+  h('p', null, salvato ? 'Scrivi il PIN per vedere gli oggetti preziosi.' : 'Scegli un PIN di almeno 4 cifre.'),
+  pin, h('div', { className: 'fila' }, h('button', { className: 'pieno' }, salvato ? 'Sblocca' : 'Crea PIN')),
+  h('p', null, 'Il PIN nasconde gli oggetti nell’app, non li cifra.')), { indietro: false })
+}
+
+function preziosi() {
+  if (!sbloccato) return serratura()
+  const lista = oggetti.filter((o) => o.segreto)
+  mostra('Preziosi', [
+    lista.map(rigaOggetto), !lista.length && h('p', null, 'Nessun oggetto prezioso.'),
+    h('div', { className: 'fila' }, h('button', { className: 'pieno', onclick: () => { bozza = null; vai('#/aggiungi-prezioso') } }, '+ Aggiungi'),
+      h('button', { onclick: () => { sbloccato = false; disegna() } }, 'Blocca')),
+  ], { indietro: false })
+}
+
+// ---------- copia di sicurezza ----------
+function altro() {
+  const carica = h('input', {
+    type: 'file', accept: '.json,application/json', hidden: true,
+    onchange: async (e) => {
+      scegliendoFile = false
+      try {
+        const copia = JSON.parse(await e.target.files[0].text())
+        const buoni = (l) => Array.isArray(l) && l.every((x) => typeof x.id === 'string' && typeof x.nome === 'string')
+        if (!buoni(copia.luoghi) || !buoni(copia.oggetti) || !copia.luoghi.every((l) => TIPI[l.tipo]) || !copia.oggetti.every((o) => Array.isArray(o.etichette))) throw new Error('formato')
+        if (!confirm(`Importare ${copia.oggetti.length} oggetti e ${copia.luoghi.length} posti? Quelli con lo stesso codice vengono sostituiti.`)) return
+        for (const l of copia.luoghi) await salva('luoghi', luoghi, l)
+        for (const o of copia.oggetti) await salva('oggetti', oggetti, o)
+        avvisa('Copia importata')
+      } catch { avvisa('File non valido') }
+      e.target.value = ''
+    },
+  })
+  mostra('Altro', [
+    h('h3', null, 'Copia di sicurezza'),
+    h('p', null, 'I dati stanno solo in questo telefono. Se cancelli i dati del browser o cambi telefono si perdono: salva ogni tanto una copia. La copia contiene anche i preziosi, in chiaro.'),
+    h('div', { className: 'fila' },
+      h('button', {
+        className: 'pieno', onclick: () => {
+          if (oggetti.some((o) => o.segreto) && !sbloccato) return avvisa('Prima sblocca i Preziosi.')
+          const url = URL.createObjectURL(new Blob([JSON.stringify({ luoghi, oggetti })], { type: 'application/json' }))
+          h('a', { href: url, download: `kubly-${new Date().toISOString().slice(0, 10)}.json` }).click()
+          setTimeout(() => URL.revokeObjectURL(url), 10000)
+        },
+      }, 'Salva copia'),
+      h('button', { onclick: () => { scegliendoFile = true; carica.click() } }, 'Importa', carica)),
+    h('h3', null, 'Metti Kubly sulla schermata Home'),
+    h('p', null, 'iPhone (Safari): Condividi → «Aggiungi alla schermata Home». Android (Chrome): menu ⋮ → «Installa app».'),
+  ], { indietro: false })
+}
+
+// ---------- navigazione ----------
+const SCHEDE = [['#/', '🏠', 'Home'], ['#/aggiungi', '➕', 'Aggiungi'], ['#/preziosi', '🔒', 'Preziosi'], ['#/altro', '⚙️', 'Altro']]
+
+function disegna() {
+  spegni()
+  document.querySelector('.intero')?.remove()
+  const [, pagina = '', id] = location.hash.split('/')
+  if (!pagina.startsWith('aggiungi')) bozza = null
+  $('barra').replaceChildren(...SCHEDE.map(([href, segno, nome]) => {
+    const a = h('a', { href }, h('b', null, segno), nome)
+    if ((href.split('/')[1] || '') === pagina) a.setAttribute('aria-current', 'page')
+    return a
+  }))
+  const rotte = {
+    '': home,
+    luogo: () => vistaLuogo(id),
+    'luogo-nuovo': () => moduloLuogo(null, id),
+    'luogo-modifica': () => (luogo(id) ? moduloLuogo(id) : vai('#/')),
+    aggiungi: () => aggiungi(id, false),
+    'aggiungi-prezioso': () => (sbloccato || bozza ? aggiungi('', true) : serratura()),
+    oggetto: () => vistaOggetto(id),
+    modifica: () => modificaOggetto(id),
+    qr: () => vistaQr('l', id),
+    'qr-oggetto': () => vistaQr('o', id),
+    scansiona,
+    preziosi,
+    altro,
+  }
+  ;(rotte[pagina] || home)()
+}
+
+addEventListener('hashchange', () => { disegna(); scrollTo(0, 0) })
+// Uscendo dall'app i preziosi si richiudono (non mentre si scatta una foto).
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { scegliendoFile = false; return }
+  if (scegliendoFile || !sbloccato) return
+  sbloccato = false
+  const [, pagina, id] = location.hash.split('/')
+  if (pagina === 'preziosi' || oggetto(id)?.segreto) disegna()
+})
+
+apri().then(async () => {
+  if (!luoghi.length) await salva('luoghi', luoghi, { id: nuovoId(), nome: 'Casa mia', tipo: 'spazio', genitore: null, foto: null })
+  navigator.storage?.persist?.()
+  disegna()
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')
+}).catch(() => mostra('Kubly', h('p', null, 'Non riesco ad aprire l’archivio. Sei in navigazione privata?'), { indietro: false }))

@@ -2,6 +2,7 @@ name: Compila Kubly
 on:
   push:
     branches: [main]
+    paths-ignore: ['web/**', '*.md']
   workflow_dispatch:
 permissions:
   contents: read

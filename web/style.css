@@ -1,0 +1,46 @@
+:root { --marca: #86590c; --fondo: #f2f3f5; --carta: #fff; --testo: #17191d; --tenue: #5b626d; --riga: #e3e5e9; --rosso: #b3261e; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fondo); color: var(--testo); font: 16px/1.45 system-ui, -apple-system, Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 56px; padding: env(safe-area-inset-top) 16px 0; background: var(--fondo); }
+header h1 { flex: 1; margin: 0; font-size: 20px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+main { max-width: 640px; margin: 0 auto; padding: 8px 16px calc(96px + env(safe-area-inset-bottom)); }
+nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--carta); border-top: 1px solid var(--riga); padding-bottom: env(safe-area-inset-bottom); }
+nav a { flex: 1; padding: 8px 0; text-align: center; text-decoration: none; color: var(--tenue); font-size: 12px; }
+nav a b { display: block; font-size: 20px; line-height: 1.3; }
+nav a[aria-current] { color: var(--marca); font-weight: 700; }
+h2 { margin: 24px 0 4px; font-size: 26px; line-height: 1.2; }
+h3 { margin: 20px 0 8px; font-size: 14px; font-weight: 600; color: var(--tenue); }
+p { color: var(--tenue); }
+button, .bottone { font: inherit; font-weight: 600; min-height: 48px; padding: 10px 16px; border: 0; border-radius: 14px; background: var(--carta); color: var(--testo); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+button.pieno { background: var(--marca); color: #fff; }
+button.icona { background: none; color: var(--marca); padding: 8px; min-width: 48px; font-size: 22px; }
+button.testo { background: none; color: var(--marca); }
+button.pericolo { color: var(--rosso); }
+button:disabled { opacity: .45; }
+.fila { display: flex; gap: 10px; margin: 12px 0; }
+.fila > * { flex: 1; }
+input, select, textarea { font: inherit; width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--riga); border-radius: 12px; background: var(--carta); color: var(--testo); }
+input[type=checkbox] { width: 22px; min-height: 22px; accent-color: var(--marca); }
+label { display: block; margin: 12px 0; font-size: 14px; color: var(--tenue); }
+label.spunta { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--testo); }
+.scheda { display: flex; align-items: center; gap: 12px; width: 100%; margin: 8px 0; padding: 12px; background: var(--carta); border: 0; border-radius: 16px; color: inherit; text-decoration: none; text-align: left; }
+.scheda > div { flex: 1; min-width: 0; }
+.scheda small { display: block; color: var(--tenue); font-weight: 400; }
+.mini { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; background: #f4ecdc; display: flex; align-items: center; justify-content: center; font-size: 24px; flex: none; }
+.foto { display: block; width: 100%; max-height: 380px; object-fit: cover; border-radius: 16px; cursor: zoom-in; }
+.intero { position: fixed; inset: 0; z-index: 5; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.pillole { display: flex; flex-wrap: wrap; gap: 8px; }
+.pillole span, .pillole a { padding: 6px 14px; border-radius: 999px; background: var(--fondo); border: 1px solid var(--riga); color: inherit; text-decoration: none; }
+.passi { display: flex; gap: 10px; margin-top: 8px; }
+.passi i { flex: 1; height: 4px; border-radius: 2px; background: var(--riga); }
+.passi i.fatto { background: var(--marca); }
+.etichetta { display: block; width: 100%; max-width: 320px; margin: 16px auto; border-radius: 12px; border: 1px solid var(--riga); }
+.codice { word-break: break-all; font: 13px ui-monospace, monospace; padding: 12px; border-radius: 12px; background: var(--carta); color: var(--tenue); }
+video { width: 100%; border-radius: 16px; background: #000; }
+#avviso { position: fixed; left: 16px; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom)); padding: 12px 16px; border-radius: 12px; background: var(--testo); color: #fff; text-align: center; }
+
+@media print {
+  header, nav, #avviso, main > *:not(.etichetta) { display: none !important; }
+  main { padding: 0; }
+  .etichetta { width: 60mm; max-width: none; border: 0; margin: 0 auto; }
+}
