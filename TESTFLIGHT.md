@@ -1,12 +1,10 @@
-# Kubly sull'iPhone con TestFlight, senza Mac
+# Kubly (Forma) sull'iPhone con TestFlight, senza Mac
 
 Password, codici e la chiave Apple non vanno mai scritti in chat né nel codice.
 
-## 1. Iscriviti al programma Apple (99 USD l'anno)
-Scarica sull'iPhone l'app **Apple Developer**, accedi con il tuo Apple ID (serve
-la verifica in due passaggi) > Account > Iscriviti ora > Individuale.
-Se l'iscrizione dall'app non è disponibile: https://developer.apple.com/programs/enroll/
-L'attivazione può richiedere qualche giorno.
+## 1. Accedi con l'account sviluppatore di Forma
+L'iscrizione c'è già. Servono i permessi di Admin (o Account Holder) per creare
+l'app e la chiave: se non li hai, chiedi a chi gestisce l'account.
 
 ## 2. Registra l'identificativo dell'app
 https://developer.apple.com/account/resources/identifiers/list > + > App IDs > App.
