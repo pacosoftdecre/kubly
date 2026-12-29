@@ -9,10 +9,11 @@ const SCHEMA = {
   properties: {
     nome: { type: 'string', description: 'Nome breve in italiano, es. «Trapano a batteria»' },
     categoria: { type: 'string', enum: CATEGORIE },
+    sottocategoria: { type: 'string', description: 'Per Utensili: Chiavi esagonali, Chiavi inglesi, Cacciaviti, Pinze, Martelli, Seghe e lame, Lime e raspe, Scalpelli e sgorbie, Pialle, Trapani e punte, Strumenti di misura. Per Elettronica e cavi: Cavi audio, Connettori audio, Cavi computer, Adattatori computer, Cavi video, Alimentatori e caricatori. Stringa vuota se nessuna è adatta.' },
     etichette: { type: 'array', items: { type: 'string' }, description: 'Da una a tre parole utili per cercarlo' },
     dettagli: { type: 'string', description: 'Una frase: colore, marca se leggibile, segni particolari' },
   },
-  required: ['nome', 'categoria', 'etichette', 'dettagli'],
+  required: ['nome', 'categoria', 'sottocategoria', 'etichette', 'dettagli'],
   additionalProperties: false,
 }
 

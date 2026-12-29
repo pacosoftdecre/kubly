@@ -4,6 +4,15 @@
 const TIPI = { spazio: ['Spazio', '🏠'], stanza: ['Stanza', '🛋️'], mobile: ['Mobile', '🗄️'], ripiano: ['Ripiano', '📚'], scatola: ['Scatola', '📦'] }
 const CATEGORIE = ['Utensili', 'Elettronica e cavi', 'Collezioni', 'Casa e cucina', 'Abbigliamento', 'Documenti', 'Sport e tempo libero', 'Preziosi', 'Altro']
 const PREFISSO = 'kubly:v1:'
+const SOTTO = {
+  Utensili: ['Chiavi esagonali', 'Chiavi inglesi', 'Cacciaviti', 'Pinze', 'Martelli', 'Seghe e lame', 'Lime e raspe', 'Scalpelli e sgorbie', 'Pialle', 'Trapani e punte', 'Strumenti di misura'],
+  'Elettronica e cavi': ['Cavi audio', 'Connettori audio', 'Cavi computer', 'Adattatori computer', 'Cavi video', 'Alimentatori e caricatori'],
+}
+// Proposta dal nome: la conferma sempre chi usa l’app.
+const INDIZI = {
+  Utensili: [[/esagonal|brugol/, 'Chiavi esagonali'], [/cacciavit|giravit/, 'Cacciaviti'], [/pinz|tronches/, 'Pinze'], [/martell|mazzuol/, 'Martelli'], [/\bseg(a|he|hett)|saracc|serracoll|\blam[ae]\b/, 'Seghe e lame'], [/\blim[ae]\b|rasp/, 'Lime e raspe'], [/scalpell|sgorbi/, 'Scalpelli e sgorbie'], [/piall/, 'Pialle'], [/trapan|\bpunt[ae]\b/, 'Trapani e punte'], [/\bchiav/, 'Chiavi inglesi'], [/\bmetro\b|calibro|\blivella/, 'Strumenti di misura']],
+  'Elettronica e cavi': [[/^cavo.*(jack|xlr|rca|audio|microfon)/, 'Cavi audio'], [/jack|xlr|rca|audio/, 'Connettori audio'], [/bnc|hdmi|vga|video/, 'Cavi video'], [/^cavo.*(usb|ethernet|lan|rete)/, 'Cavi computer'], [/usb|ethernet|thunderbolt|lan\b/, 'Adattatori computer'], [/alimentat|caricat/, 'Alimentatori e caricatori']],
+}
 
 let db
 let luoghi = []
@@ -64,6 +73,11 @@ const palesi = () => oggetti.filter((o) => !o.segreto).sort((a, b) => b.creato -
 const titolo = (o) => (o.quantita > 1 ? `${o.nome} × ${o.quantita}` : o.nome)
 const piano = (s) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
 const stessoNome = (nome, segreto) => oggetti.find((o) => o.segreto === segreto && piano(o.nome) === piano(nome.trim()))
+const visibili = () => oggetti.filter((o) => sbloccato || !o.segreto)
+const unici = (lista) => [...new Set(lista.filter(Boolean))]
+const categorie = () => unici([...CATEGORIE, ...visibili().map((o) => o.categoria)])
+const sottocategorie = (c) => unici([...(SOTTO[c] || []), ...visibili().filter((o) => o.categoria === c).map((o) => o.sottocategoria)])
+const indizio = (o) => INDIZI[o.categoria]?.find(([re]) => re.test(piano(o.nome)))?.[1] || ''
 const separa = (testo) => [...new Set(testo.split(',').map((t) => t.trim()).filter(Boolean))]
 
 // ---------- pagina ----------
@@ -122,6 +136,29 @@ const rigaLuogo = (l) => {
     miniatura(l.foto, TIPI[l.tipo][1]), h('div', null, h('b', null, l.nome), h('small', null, `${TIPI[l.tipo][0]} · ${n} ${n === 1 ? 'pezzo' : 'pezzi'}`)), '›')
 }
 
+// Due tendine legate: cambiando categoria cambiano le sottocategorie.
+function scegliCategoria(d) {
+  const box = h('div')
+  const NUOVA = '+'
+  const chiedi = (cosa) => prompt(`Nome della nuova ${cosa}`)?.trim() || ''
+  const ridisegna = () => {
+    const cat = unici([...categorie(), d.categoria])
+    const sotto = unici([...sottocategorie(d.categoria), d.sottocategoria])
+    box.replaceChildren(
+      campo('Categoria', scelta([...cat.map((c) => [c, c]), [NUOVA, '+ Nuova categoria…']], d.categoria, (v) => {
+        const nuova = v === NUOVA ? chiedi('categoria') : v
+        if (nuova && nuova !== d.categoria) { d.categoria = nuova; d.sottocategoria = '' }
+        ridisegna()
+      })),
+      campo('Sottocategoria', scelta([['', 'Nessuna'], ...sotto.map((c) => [c, c]), [NUOVA, '+ Nuova sottocategoria…']], d.sottocategoria || '', (v) => {
+        d.sottocategoria = v === NUOVA ? chiedi('sottocategoria') : v
+        ridisegna()
+      })))
+  }
+  ridisegna()
+  return box
+}
+
 // ---------- foto ----------
 async function riduci(file) {
   const immagine = await createImageBitmap(file, { imageOrientation: 'from-image' })
@@ -169,7 +206,7 @@ function home() {
       return
     }
     const trovati = palesi().filter((o) => {
-      const t = piano([o.nome, o.dettagli, o.categoria, o.etichette.join(' '), dove(o.posto)].join(' '))
+      const t = piano([o.nome, o.dettagli, o.categoria, o.sottocategoria, o.etichette.join(' '), dove(o.posto)].join(' '))
       return parole.every((p) => t.includes(p))
     })
     elenco.replaceChildren(h('h3', null, `${trovati.length} risultati`), ...trovati.map(rigaOggetto))
@@ -263,7 +300,7 @@ async function compilaConAi(righe) {
       }
       localStorage.setItem('kubly-codice-ai', codice)
       r.nome ||= dati.nome
-      if (r.categoria === 'Altro') r.categoria = dati.categoria
+      if (r.categoria === 'Altro') { r.categoria = dati.categoria; r.sottocategoria = dati.sottocategoria || '' }
       r.etichette ||= dati.etichette.join(', ')
       r.dettagli ||= dati.dettagli
       fatte++
@@ -273,7 +310,7 @@ async function compilaConAi(righe) {
 }
 
 // ---------- inserimento in 3 passi ----------
-const rigaBozza = (foto = null) => ({ id: nuovoId(), nome: '', foto, quantita: 1, categoria: 'Altro', etichette: '', dettagli: '', preferito: false, somma: false, posto: undefined })
+const rigaBozza = (foto = null) => ({ id: nuovoId(), nome: '', foto, quantita: 1, categoria: 'Altro', sottocategoria: '', etichette: '', dettagli: '', preferito: false, somma: false, posto: undefined })
 
 function aggiungi(postoIniziale, segreto) {
   bozza ||= { passo: 1, righe: [], posto: postoIniziale || '', segreto }
@@ -341,7 +378,7 @@ function aggiungi(postoIniziale, segreto) {
           doppio && spunta(`«${doppio.nome}» c’è già (${dove(doppio.posto)}): somma la quantità a quello`, r.somma, (v) => { r.somma = v }),
           campo('Posto', scelta(tuttiILuoghi(), r.posto ?? b.posto, (v) => { r.posto = v })),
           campo('Quantità', h('input', { type: 'number', min: 1, inputMode: 'numeric', value: r.quantita, oninput: (e) => { r.quantita = e.target.value } })),
-          campo('Categoria', scelta(CATEGORIE.map((c) => [c, c]), r.categoria, (v) => { r.categoria = v })),
+          scegliCategoria(r),
           campo('Etichette, separate da virgola', h('input', { value: r.etichette, placeholder: 'Documenti, Viaggio', oninput: (e) => { r.etichette = e.target.value } })),
           campo('Descrizione', h('textarea', { value: r.dettagli, rows: 2, oninput: (e) => { r.dettagli = e.target.value } })),
           spunta('★ Preferito', r.preferito, (v) => { r.preferito = v })))
@@ -357,7 +394,7 @@ function aggiungi(postoIniziale, segreto) {
               const doppio = r.somma && stessoNome(r.nome, b.segreto)
               await salva('oggetti', oggetti, doppio
                 ? { ...doppio, quantita: doppio.quantita + quantita }
-                : { id: r.id, nome: r.nome.trim(), foto: r.foto, quantita, categoria: r.categoria, etichette: separa(r.etichette), dettagli: r.dettagli, preferito: r.preferito, segreto: b.segreto, posto: r.posto ?? b.posto, creato: Date.now() })
+                : { id: r.id, nome: r.nome.trim(), foto: r.foto, quantita, categoria: r.categoria, sottocategoria: r.sottocategoria || indizio(r), etichette: separa(r.etichette), dettagli: r.dettagli, preferito: r.preferito, segreto: b.segreto, posto: r.posto ?? b.posto, creato: Date.now() })
             }
             avvisa(`Salvati: ${b.righe.length}`)
             const meta = b.segreto ? '#/preziosi' : b.posto ? `#/luogo/${b.posto}` : '#/'
@@ -367,6 +404,46 @@ function aggiungi(postoIniziale, segreto) {
         }, 'Salva tutto')),
     ], { indietro: false })
   }
+}
+
+// ---------- categorie ----------
+const conta = (lista) => { const n = lista.reduce((t, o) => t + o.quantita, 0); return `${n} ${n === 1 ? 'pezzo' : 'pezzi'}` }
+
+function vistaCategorie() {
+  const piene = categorie().filter((c) => palesi().some((o) => o.categoria === c))
+  mostra('Categorie', [
+    !piene.length && h('p', null, 'Ancora nessun oggetto.'),
+    piene.map((c) => {
+      const lista = palesi().filter((o) => o.categoria === c)
+      const sotto = unici(lista.map((o) => o.sottocategoria))
+      return h('a', { className: 'scheda', href: `#/categorie/${encodeURIComponent(c)}` },
+        h('div', null, h('b', null, c), h('small', null, unici([conta(lista), sotto.join(', ')]).join(' · '))), '›')
+    }),
+  ], { indietro: false })
+}
+
+function vistaCategoria(c) {
+  const lista = palesi().filter((o) => o.categoria === c)
+  const libere = lista.filter((o) => !o.sottocategoria)
+  const scelte = new Map(libere.map((o) => [o.id, indizio(o)]))
+  mostra(c, [
+    unici(lista.map((o) => o.sottocategoria)).sort().map((s) => {
+      const dentro = lista.filter((o) => o.sottocategoria === s)
+      return [h('h3', null, `${s} · ${conta(dentro)}`), dentro.map(rigaOggetto)]
+    }),
+    libere.length > 0 && [
+      h('h3', null, 'Da sistemare'),
+      h('p', null, 'Controlla la sottocategoria proposta, poi salva.'),
+      libere.map((o) => [rigaOggetto(o), scelta([['', 'Nessuna'], ...sottocategorie(c).map((s) => [s, s])], scelte.get(o.id), (v) => scelte.set(o.id, v))]),
+      h('div', { className: 'fila' }, h('button', {
+        className: 'pieno', onclick: async () => {
+          for (const [id, s] of scelte) if (s) await salva('oggetti', oggetti, { ...oggetto(id), sottocategoria: s })
+          disegna()
+        },
+      }, 'Salva sottocategorie')),
+    ],
+    !lista.length && h('p', null, 'Nessun oggetto in questa categoria.'),
+  ])
 }
 
 // ---------- scheda oggetto ----------
@@ -383,7 +460,7 @@ function vistaOggetto(id) {
       }, o.preferito ? '★' : '☆')),
     h('a', { className: 'scheda', href: o.posto ? `#/luogo/${o.posto}` : `#/modifica/${id}` }, h('div', null, h('small', null, 'Dove si trova'), dove(o.posto)), '›'),
     o.etichette.length > 0 && h('div', { className: 'scheda' }, h('div', null, h('small', null, 'Etichette'), h('div', { className: 'pillole' }, o.etichette.map((t) => h('span', null, t))))),
-    h('div', { className: 'scheda' }, h('div', null, h('small', null, o.categoria), o.dettagli || 'Nessuna descrizione')),
+    h('div', { className: 'scheda' }, h('div', null, h('small', null, unici([o.categoria, o.sottocategoria]).join(' › ')), o.dettagli || 'Nessuna descrizione')),
     h('button', {
       className: 'testo pericolo', onclick: async () => {
         if (!confirm(`Eliminare «${o.nome}»?`)) return
@@ -417,7 +494,7 @@ function modificaOggetto(id) {
   campo('Nome', h('input', { value: d.nome, required: true, oninput: (e) => { d.nome = e.target.value } })),
   campo('Posto', scelta(tuttiILuoghi(), d.posto, (v) => { d.posto = v })),
   campo('Quantità', h('input', { type: 'number', min: 1, value: d.quantita, oninput: (e) => { d.quantita = e.target.value } })),
-  campo('Categoria', scelta(CATEGORIE.map((c) => [c, c]), d.categoria, (v) => { d.categoria = v })),
+  scegliCategoria(d),
   campo('Etichette, separate da virgola', h('input', { value: d.testo, oninput: (e) => { d.testo = e.target.value } })),
   campo('Descrizione', h('textarea', { value: d.dettagli, rows: 3, oninput: (e) => { d.dettagli = e.target.value } })),
   spunta('🔒 Oggetto prezioso', d.segreto, (v) => { d.segreto = v }),
@@ -583,7 +660,7 @@ function altro() {
 }
 
 // ---------- navigazione ----------
-const SCHEDE = [['#/', '🏠', 'Home'], ['#/aggiungi', '➕', 'Aggiungi'], ['#/preziosi', '🔒', 'Preziosi'], ['#/altro', '⚙️', 'Altro']]
+const SCHEDE = [['#/', '🏠', 'Home'], ['#/aggiungi', '➕', 'Aggiungi'], ['#/categorie', '🗂️', 'Categorie'], ['#/preziosi', '🔒', 'Preziosi'], ['#/altro', '⚙️', 'Altro']]
 
 function disegna() {
   spegni()
@@ -607,6 +684,7 @@ function disegna() {
     qr: () => vistaQr('l', id),
     'qr-oggetto': () => vistaQr('o', id),
     scansiona,
+    categorie: () => (id ? vistaCategoria(decodeURIComponent(id)) : vistaCategorie()),
     preziosi,
     altro,
   }
