@@ -235,6 +235,43 @@ function moduloLuogo(id, genitore) {
   h('div', { className: 'fila' }, h('button', { className: 'pieno' }, 'Salva'))))
 }
 
+// ---------- AI ----------
+// La foto parte solo quando si tocca il tasto, e le proposte restano da controllare.
+async function riduciPerAi(foto) {
+  const immagine = await createImageBitmap(await (await fetch(foto)).blob())
+  const k = Math.min(1, 1000 / Math.max(immagine.width, immagine.height))
+  const tela = h('canvas', { width: Math.round(immagine.width * k), height: Math.round(immagine.height * k) })
+  tela.getContext('2d').drawImage(immagine, 0, 0, tela.width, tela.height)
+  return tela.toDataURL('image/jpeg', 0.8)
+}
+
+async function compilaConAi(righe) {
+  const codice = localStorage.getItem('kubly-codice-ai') || prompt('Codice AI di Kubly')?.trim()
+  if (!codice) return
+  let fatte = 0
+  for (const r of righe) {
+    try {
+      const risposta = await fetch('api/riconosci', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-kubly-codice': encodeURIComponent(codice) },
+        body: JSON.stringify({ foto: await riduciPerAi(r.foto) }),
+      })
+      const dati = await risposta.json().catch(() => ({}))
+      if (!risposta.ok) {
+        if (risposta.status === 401) localStorage.removeItem('kubly-codice-ai')
+        return avvisa(dati.errore || 'AI non disponibile')
+      }
+      localStorage.setItem('kubly-codice-ai', codice)
+      r.nome ||= dati.nome
+      if (r.categoria === 'Altro') r.categoria = dati.categoria
+      r.etichette ||= dati.etichette.join(', ')
+      r.dettagli ||= dati.dettagli
+      fatte++
+    } catch { return avvisa('Serve la connessione per usare l’AI') }
+  }
+  avvisa(`Compilati: ${fatte}. Controlla i nomi.`)
+}
+
 // ---------- inserimento in 3 passi ----------
 const rigaBozza = (foto = null) => ({ id: nuovoId(), nome: '', foto, quantita: 1, categoria: 'Altro', etichette: '', dettagli: '', preferito: false, somma: false, posto: undefined })
 
@@ -255,6 +292,16 @@ function aggiungi(postoIniziale, segreto) {
       testa(1, 'Oggetti'), h('h2', null, 'Prepara i tuoi oggetti'), h('p', null, 'Aggiungi le foto, o parti da un nome. Il posto lo scegli dopo.'),
       h('div', { className: 'fila' }, tastoFoto('📷 Scatta', conFoto, { macchina: true }), tastoFoto('🖼 Galleria', conFoto, { molte: true })),
       h('button', { className: 'testo', onclick: () => { b.righe.push(rigaBozza()); disegna() } }, '+ Solo il nome'),
+      !b.segreto && b.righe.some((r) => r.foto && !r.nome) && [
+        h('div', { className: 'fila' }, h('button', {
+          onclick: async (e) => {
+            e.target.disabled = true
+            e.target.textContent = 'Guardo le foto…'
+            await compilaConAi(b.righe.filter((r) => r.foto && !r.nome))
+            if (bozza === b && b.passo === 1) disegna()
+          },
+        }, '✨ Compila con l’AI')),
+        h('small', null, 'Le foto vengono inviate ad Anthropic per riconoscere l’oggetto.')],
       b.righe.length > 0 && h('h3', null, `${b.righe.length} da salvare`),
       b.righe.map((r) => h('div', { className: 'scheda' }, miniatura(r.foto, '🔹'),
         h('div', null, h('input', { value: r.nome, placeholder: 'Nome oggetto', ariaLabel: 'Nome oggetto', oninput: (e) => { r.nome = e.target.value; controlla() } })),
