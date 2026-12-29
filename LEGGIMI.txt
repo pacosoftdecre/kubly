@@ -19,12 +19,13 @@ Con un Apple ID gratuito l'app scade dopo 7 giorni: basta premere di nuovo Play.
 Per l'App Store serve l'iscrizione a pagamento all'Apple Developer Program.
 
 COSA FA QUESTA VERSIONE
-Foto con estrazione dell'oggetto, contenitori e luoghi, quantità, avviso doppioni,
-ricerca, etichette QR con anteprima e correzione, sezione Preziosi con Face ID.
+Foto con estrazione dell'oggetto, inserimento di più oggetti in 3 passi, luoghi uno
+dentro l'altro (stanza, mobile, ripiano, scatola) con QR, etichette e preferiti,
+quantità, avviso doppioni, ricerca, etichette QR con anteprima e correzione, sezione Preziosi con Face ID.
 I dati restano sul telefono.
 
 NON ANCORA INCLUSO
-Compilazione automatica con AI, più oggetti in una foto, comandi Siri,
+Compilazione automatica con AI, riconoscere più oggetti in una sola foto, QR dei singoli oggetti, comandi Siri,
 importazione dei dati dal prototipo.
 
 SE AVEVI GIA' PROVATO "DOV'È?"

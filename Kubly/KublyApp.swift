@@ -15,7 +15,7 @@ struct RootView: View {
     var body: some View {
         TabView {
             HomeView().tabItem { Label("Home", systemImage: "house") }
-            BoxListView().tabItem { Label("Contenitori", systemImage: "shippingbox") }
+            BoxListView().tabItem { Label("Luoghi", systemImage: "shippingbox") }
             VaultView().tabItem { Label("Preziosi", systemImage: "lock") }
         }
         // QR delle etichette: kubly://BOX-01

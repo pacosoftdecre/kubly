@@ -13,7 +13,7 @@ struct HomeView: View {
             .filter { !["dove", "ho", "messo", "il", "lo", "la", "i", "gli", "le", "un", "una"].contains($0.lowercased()) }
         return all.filter { item in
             let text = [item.name, item.details, item.category,
-                        item.box?.name ?? "", item.box?.zone ?? "", item.box?.code ?? ""].joined(separator: " ")
+                        item.tags.joined(separator: " "), item.box?.place ?? "", item.box?.code ?? ""].joined(separator: " ")
             return words.allSatisfy { text.localizedStandardContains($0) }
         }
     }
@@ -22,8 +22,16 @@ struct HomeView: View {
         NavigationStack {
             List {
                 if query.isEmpty {
+                    let favorites = visible.filter { $0.favorite }
+                    if !favorites.isEmpty {
+                        Section("Preferiti") {
+                            ForEach(favorites) { item in
+                                NavigationLink { ItemDetailView(item: item) } label: { ItemRow(item: item) }
+                            }
+                        }
+                    }
                     ForEach(Box.zones, id: \.self) { zone in
-                        let inZone = boxes.filter { $0.zone == zone }
+                        let inZone = boxes.filter { $0.parent == nil && $0.zone == zone }
                         if !inZone.isEmpty {
                             Section(zone) {
                                 ForEach(inZone) { box in
@@ -46,7 +54,7 @@ struct HomeView: View {
                 Button { adding = true } label: { Image(systemName: "plus.circle.fill").font(.title2) }
                     .accessibilityLabel("Aggiungi oggetto")
             }
-            .sheet(isPresented: $adding) { ItemFormView() }
+            .sheet(isPresented: $adding) { BatchAddView() }
         }
     }
 }

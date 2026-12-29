@@ -5,20 +5,37 @@ import SwiftData
     var code: String
     var name: String
     var zone: String
-    var spot: String
+    var kind: String
+    var parent: Box?
+    @Relationship(deleteRule: .nullify, inverse: \Box.parent) var children: [Box] = []
     @Attribute(.externalStorage) var photo: Data?
     @Relationship(deleteRule: .nullify, inverse: \Item.box) var items: [Item] = []
 
-    init(code: String, name: String, zone: String, spot: String, photo: Data? = nil) {
+    init(code: String, name: String, zone: String, kind: String, parent: Box? = nil, photo: Data? = nil) {
         self.code = code
         self.name = name
         self.zone = zone
-        self.spot = spot
+        self.kind = kind
+        self.parent = parent
         self.photo = photo
     }
 
-    var place: String { spot.isEmpty ? zone : "\(zone) › \(spot)" }
-    var pieces: Int { items.filter { !$0.secret }.reduce(0) { $0 + $1.quantity } }
+    /// Dal luogo più grande fino a questo: stanza, mobile, ripiano, scatola.
+    var chain: [Box] {
+        var out = [self]
+        var up = parent
+        while let box = up, !out.contains(box) {
+            out.insert(box, at: 0)
+            up = box.parent
+        }
+        return out
+    }
+    var place: String { ([chain[0].zone] + chain.map(\.name)).joined(separator: " › ") }
+    var pieces: Int {
+        items.filter { !$0.secret }.reduce(0) { $0 + $1.quantity } + children.reduce(0) { $0 + $1.pieces }
+    }
+
+    static let kinds = ["Stanza", "Mobile", "Ripiano", "Scatola"]
 
     static let zones = ["Casa", "Cantina", "Garage", "Soffitta", "Studio", "Ufficio", "Negozio", "Altro"]
 
@@ -36,6 +53,8 @@ import SwiftData
     var quantity: Int
     var secret: Bool
     var createdAt: Date
+    var tags: [String] = []
+    var favorite: Bool = false
     @Attribute(.externalStorage) var photo: Data?
     var box: Box?
 
@@ -47,6 +66,10 @@ import SwiftData
         self.secret = secret
         self.photo = photo
         self.createdAt = Date()
+    }
+
+    static func tags(from text: String) -> [String] {
+        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
     var title: String { quantity > 1 ? "\(name) × \(quantity)" : name }

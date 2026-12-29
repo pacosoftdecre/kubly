@@ -18,6 +18,8 @@ struct ItemFormView: View {
     @State private var quantity = 1
     @State private var box: Box?
     @State private var secret = false
+    @State private var tagText = ""
+    @State private var favorite = false
     @State private var original: UIImage?
     @State private var lifted: UIImage?
     @State private var useOriginal = false
@@ -56,11 +58,13 @@ struct ItemFormView: View {
                     }
                     TextField("Descrizione", text: $details, axis: .vertical).lineLimit(3...6)
                     Stepper("Quantità: \(quantity)", value: $quantity, in: 1...999)
+                    TextField("Etichette, separate da virgola", text: $tagText)
+                    Toggle("Preferito", isOn: $favorite)
                 }
                 Section {
                     Picker("Contenitore", selection: $box) {
                         Text("Nessuno").tag(nil as Box?)
-                        ForEach(boxes) { b in Text("\(b.code) · \(b.name) — \(b.zone)").tag(b as Box?) }
+                        ForEach(boxes) { b in Text("\(b.code) · \(b.place)").tag(b as Box?) }
                     }
                     Toggle("Oggetto prezioso", isOn: $secret)
                 }
@@ -107,6 +111,8 @@ struct ItemFormView: View {
             quantity = item.quantity
             box = item.box
             secret = item.secret
+            tagText = item.tags.joined(separator: ", ")
+            favorite = item.favorite
         } else {
             box = initialBox
             secret = startSecret
@@ -153,11 +159,15 @@ struct ItemFormView: View {
             item.secret = secret
             item.photo = data
             item.box = box
+            item.tags = Item.tags(from: tagText)
+            item.favorite = favorite
         } else {
             let new = Item(name: clean, details: details, category: category,
                            quantity: quantity, secret: secret, photo: data)
             context.insert(new)
             new.box = box
+            new.tags = Item.tags(from: tagText)
+            new.favorite = favorite
         }
         dismiss()
     }
@@ -179,6 +189,7 @@ struct ItemDetailView: View {
                 Text(item.title).font(.title2.bold())
                 Text(item.category).foregroundStyle(.secondary)
                 Text(item.details.isEmpty ? "Nessuna descrizione" : item.details)
+                if !item.tags.isEmpty { Label(item.tags.joined(separator: " · "), systemImage: "tag") }
             }
             Section("Dove si trova") {
                 if let box = item.box {
@@ -190,7 +201,11 @@ struct ItemDetailView: View {
             }
             Button("Elimina oggetto", role: .destructive) { deleting = true }
         }
-        .toolbar { Button("Modifica") { editing = true } }
+        .toolbar {
+            Button(item.favorite ? "Togli dai preferiti" : "Aggiungi ai preferiti",
+                   systemImage: item.favorite ? "star.fill" : "star") { item.favorite.toggle() }
+            Button("Modifica") { editing = true }
+        }
         .sheet(isPresented: $editing) { ItemFormView(item: item) }
         .confirmationDialog("Eliminare l'oggetto?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Elimina", role: .destructive) {
