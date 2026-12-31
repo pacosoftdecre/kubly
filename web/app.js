@@ -346,26 +346,48 @@ function aggiungi(postoIniziale, segreto) {
       h('div', { className: 'fila' }, avanti),
     ])
   } else if (b.passo === 2) {
-    const nome = h('input', { placeholder: 'Nome del nuovo posto', ariaLabel: 'Nome del nuovo posto' })
-    const tipo = { v: !b.posto ? 'spazio' : ({ spazio: 'stanza', stanza: 'mobile', mobile: 'ripiano' }[luogo(b.posto)?.tipo] || 'scatola') }
-    mostra('Nuovi oggetti', [
-      testa(2, 'Posto'), h('h2', null, 'Dove vanno?'), h('p', null, 'Un posto per tutti. Nel riepilogo puoi cambiarne uno alla volta.'),
-      h('div', { className: 'codice' }, dove(b.posto)),
-      b.posto && h('button', { className: 'testo', onclick: () => { b.posto = luogo(b.posto).genitore || ''; disegna() } }, '↑ Livello sopra'),
-      figli(b.posto || null).map((l) => h('button', { className: 'scheda', onclick: () => { b.posto = l.id; disegna() } },
-        miniatura(l.foto, TIPI[l.tipo][1]), h('div', null, l.nome), '›')),
-      h('h3', null, 'Crea un posto qui'),
-      h('div', { className: 'fila' }, nome, scelta(Object.entries(TIPI).map(([k, v]) => [k, v[0]]), tipo.v, (v) => { tipo.v = v })),
-      h('button', {
-        className: 'testo', onclick: async () => {
-          if (!nome.value.trim()) return nome.focus()
-          const l = { id: nuovoId(), nome: nome.value.trim(), tipo: tipo.v, genitore: b.posto || null, foto: null }
+    const titoloPasso = [testa(2, 'Posto'), h('h2', null, b.nuovo ? 'Nuovo contenitore' : 'Dove li metti?')]
+    if (b.nuovo) {
+      const n = b.nuovo
+      mostra('Nuovi oggetti', [titoloPasso, h('form', {
+        onsubmit: async (e) => {
+          e.preventDefault()
+          if (!n.nome.trim()) return
+          e.submitter.disabled = true
+          const l = { id: nuovoId(), nome: n.nome.trim(), tipo: n.tipo, genitore: n.genitore || null, foto: null }
           await salva('luoghi', luoghi, l)
           b.posto = l.id
+          b.nuovo = null
           disegna()
         },
-      }, '+ Crea e scegli'),
-      h('div', { className: 'fila' }, h('button', { onclick: () => passo(1) }, 'Indietro'), h('button', { className: 'pieno', onclick: () => passo(3) }, 'Avanti')),
+      },
+      campo('Come si chiama', h('input', { value: n.nome, required: true, placeholder: 'es. Cassetta elettronica', ariaLabel: 'Nome del contenitore', oninput: (e) => { n.nome = e.target.value } })),
+      campo('Che cos’è', scelta(Object.entries(TIPI).map(([k, v]) => [k, v[0]]), n.tipo, (v) => { n.tipo = v })),
+      campo('Dove si trova', scelta([['', 'Da nessuna parte (è uno spazio)'], ...tuttiILuoghi().slice(1)], n.genitore, (v) => { n.genitore = v })),
+      h('div', { className: 'fila' }, h('button', { type: 'button', onclick: () => { b.nuovo = null; disegna() } }, 'Annulla'),
+        h('button', { className: 'pieno' }, 'Crea e scegli')))], { indietro: false })
+      return
+    }
+    const voce = (id, segno, nome, sotto) => h('button', {
+      className: `scheda${b.posto === id ? ' scelta' : ''}`, ariaPressed: String(b.posto === id),
+      onclick: () => { const y = scrollY; b.posto = id; disegna(); scrollTo(0, y) },
+    }, segno, h('div', null, h('b', null, nome), sotto && h('small', null, sotto)), h('span', null, b.posto === id ? '✓' : ''))
+    mostra('Nuovi oggetti', [
+      titoloPasso, h('p', null, 'Tocca il contenitore giusto, poi Avanti.'),
+      h('button', {
+        className: 'testo',
+        onclick: () => {
+          const spazio = percorso(b.posto)[0]?.id || figli(null)[0]?.id || ''
+          b.nuovo = { nome: '', tipo: 'scatola', genitore: spazio }
+          disegna()
+          scrollTo(0, 0)
+        },
+      }, '+ Nuovo contenitore'),
+      [...luoghi].sort((x, y) => dove(x.id).localeCompare(dove(y.id))).map((l) => voce(l.id, miniatura(l.foto, TIPI[l.tipo][1]), l.nome,
+        percorso(l.genitore).length ? `in ${dove(l.genitore)}` : TIPI[l.tipo][0])),
+      voce('', miniatura(null, '❔'), 'Senza posto', 'Lo decido dopo'),
+      h('div', { className: 'fila' }, h('button', { onclick: () => passo(1) }, 'Indietro'),
+        h('button', { className: 'pieno', onclick: () => passo(3) }, 'Avanti')),
     ], { indietro: false })
   } else {
     mostra('Nuovi oggetti', [
