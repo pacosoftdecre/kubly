@@ -297,7 +297,7 @@ async function compilaConAi(righe) {
       const risposta = await fetch('api/riconosci', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-kubly-codice': encodeURIComponent(codice) },
-        body: JSON.stringify({ foto: await riduciPerAi(r.foto) }),
+        body: JSON.stringify({ foto: r.foto ? await riduciPerAi(r.foto) : undefined, nome: r.nome, nota: r.dettagli }),
       })
       const dati = await risposta.json().catch(() => ({}))
       if (!risposta.ok) {
@@ -336,16 +336,16 @@ function aggiungi(postoIniziale, segreto) {
       testa(1, 'Oggetti'), h('h2', null, 'Prepara i tuoi oggetti'), h('p', null, 'Aggiungi le foto, o parti da un nome. Il posto lo scegli dopo.'),
       h('div', { className: 'fila' }, tastoFoto('📷 Scatta', conFoto, { macchina: true }), tastoFoto('🖼 Galleria', conFoto, { molte: true })),
       h('button', { className: 'testo', onclick: () => { b.righe.push(rigaBozza()); disegna() } }, '+ Solo il nome'),
-      !b.segreto && b.righe.some((r) => r.foto && !r.nome) && [
+      !b.segreto && b.righe.some((r) => (r.foto || r.nome) && !r.uso) && [
         h('div', { className: 'fila' }, h('button', {
           onclick: async (e) => {
             e.target.disabled = true
-            e.target.textContent = 'Guardo le foto…'
-            await compilaConAi(b.righe.filter((r) => r.foto && !r.nome))
+            e.target.textContent = 'Un momento…'
+            await compilaConAi(b.righe.filter((r) => (r.foto || r.nome) && !r.uso))
             if (bozza === b && b.passo === 1) disegna()
           },
         }, '✨ Compila con l’AI')),
-        h('small', null, 'Le foto vengono inviate ad Anthropic per riconoscere l’oggetto.')],
+        h('small', null, 'Foto e nomi vengono inviati ad Anthropic per catalogare gli oggetti.')],
       b.righe.length > 0 && h('h3', null, `${b.righe.length} da salvare`),
       b.righe.map((r) => h('div', { className: 'scheda' }, miniatura(r.foto, '🔹'),
         h('div', null, h('input', { value: r.nome, placeholder: 'Nome oggetto', ariaLabel: 'Nome oggetto', oninput: (e) => { r.nome = e.target.value; controlla() } })),
@@ -493,7 +493,18 @@ function vistaUsi() {
     elenco.replaceChildren(...[
       h('h3', null, parole.length ? `${trovati.length} ${trovati.length === 1 ? 'risultato' : 'risultati'}${parziali ? ' (solo in parte)' : ''}` : 'Con un utilizzo scritto'),
       trovati.map(([o]) => [rigaOggetto(o), (o.uso || o.motivo) && h('p', null, o.uso || o.motivo)]),
-      !parole.length && senza.length > 0 && [h('h3', null, `Da completare · ${senza.length}`), h('p', null, 'Apri un oggetto, tocca Modifica e scrivi a cosa serve.'), senza.map(rigaOggetto)],
+      !parole.length && senza.length > 0 && [h('h3', null, `Da completare · ${senza.length}`), h('p', null, 'L’AI può scriverlo per te; per gli oggetti particolari apri Modifica e aiutala.'),
+        h('div', { className: 'fila' }, h('button', {
+          onclick: async (e) => {
+            e.target.disabled = true
+            e.target.textContent = 'Un momento…'
+            const righe = senza.map((o) => ({ id: o.id, foto: o.foto, nome: o.nome, dettagli: o.dettagli, categoria: o.categoria, etichette: o.etichette.join(', '), uso: '' }))
+            await compilaConAi(righe)
+            for (const r of righe) if (r.uso) await salva('oggetti', oggetti, { ...oggetto(r.id), uso: r.uso })
+            disegna()
+          },
+        }, '✨ Completa con l’AI')),
+        senza.map(rigaOggetto)],
     ].flat(Infinity).filter(Boolean))
   }
   cerca('')
@@ -555,7 +566,7 @@ function modificaOggetto(id) {
   campo('Etichette, separate da virgola', h('input', { value: d.testo, oninput: (e) => { d.testo = e.target.value } })),
   campo('Descrizione', h('textarea', { value: d.dettagli, rows: 3, oninput: (e) => { d.dettagli = e.target.value } })),
   usoAi,
-  d.foto && h('button', {
+  h('button', {
     type: 'button', onclick: async () => {
       // L'AI riempie solo i campi vuoti: quello che hai scritto tu resta.
       const r = { foto: d.foto, nome: d.nome, categoria: d.categoria, sottocategoria: d.sottocategoria, etichette: d.testo, dettagli: d.dettagli, uso: d.uso }
@@ -564,6 +575,7 @@ function modificaOggetto(id) {
       usoAi.replaceChildren(...campiUso(d))
     },
   }, '✨ Chiedi all’AI a cosa serve'),
+  h('small', null, 'Se è un oggetto particolare, scrivi prima nella Descrizione che cos’è.'),
   spunta('🔒 Oggetto prezioso', d.segreto, (v) => { d.segreto = v }),
   h('div', { className: 'fila' }, h('button', { className: 'pieno' }, 'Salva'))))
 }

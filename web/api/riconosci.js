@@ -1,4 +1,4 @@
-// Riconosce l'oggetto di una foto. La chiave Anthropic sta solo qui, su Vercel.
+// Cataloga un oggetto da una foto, o anche solo dal nome. La chiave Anthropic sta solo qui, su Vercel.
 import Anthropic from '@anthropic-ai/sdk'
 import { createHash, timingSafeEqual } from 'node:crypto'
 
@@ -28,7 +28,12 @@ export default async function handler(req, res) {
   // L'indirizzo è pubblico: senza codice chiunque spenderebbe i crediti.
   if (!uguali(String(req.headers['x-kubly-codice'] || ''), encodeURIComponent(codice))) return no(401, 'Codice AI sbagliato')
   const foto = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(req.body?.foto || '')
-  if (!foto || foto[1].length > 2_000_000) return no(400, 'Foto non valida')
+  if (req.body?.foto && (!foto || foto[1].length > 2_000_000)) return no(400, 'Foto non valida')
+  const testo = (v) => (typeof v === 'string' ? v.trim().slice(0, 500) : '')
+  const nome = testo(req.body?.nome)
+  const nota = testo(req.body?.nota)
+  if (!foto && !nome) return no(400, 'Serve una foto o il nome')
+  const detto = [nome && `Nome: ${nome}`, nota && `Note: ${nota}`].filter(Boolean).join('\n')
 
   try {
     const risposta = await new Anthropic().beta.messages.create({
@@ -40,14 +45,14 @@ export default async function handler(req, res) {
       messages: [{
         role: 'user',
         content: [
-          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: foto[1] } },
-          { type: 'text', text: 'Cataloga l’oggetto principale di questa foto per un inventario di casa, in italiano. Non inventare marche o dati che non si vedono. Se sono documenti, non trascrivere nomi, numeri o date.' },
+          ...(foto ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: foto[1] } }] : []),
+          { type: 'text', text: `Cataloga ${foto ? 'l’oggetto principale di questa foto' : 'questo oggetto'} per un inventario di casa, in italiano. Non inventare marche o dati che non si vedono o che non sono scritti. Se sono documenti, non trascrivere nomi, numeri o date.${detto ? `\nIl proprietario scrive questo, e per riconoscere l’oggetto vale più della tua impressione:\n${detto}` : ''}` },
         ],
       }],
     })
-    if (risposta.stop_reason !== 'end_turn') return no(502, 'L’AI non ha saputo rispondere per questa foto')
-    const testo = risposta.content.find((b) => b.type === 'text')
-    return res.status(200).json(JSON.parse(testo.text))
+    if (risposta.stop_reason !== 'end_turn') return no(502, 'L’AI non ha saputo rispondere per questo oggetto')
+    const blocco = risposta.content.find((b) => b.type === 'text')
+    return res.status(200).json(JSON.parse(blocco.text))
   } catch (errore) {
     console.error(errore?.status, errore?.message)
     if (errore instanceof Anthropic.RateLimitError) return no(429, 'Troppe richieste: riprova tra poco')
