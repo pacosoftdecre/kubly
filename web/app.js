@@ -253,7 +253,7 @@ function home() {
     elenco.replaceChildren(h('h3', null, `${trovati.length} risultati`), ...trovati.map(rigaOggetto))
   }
   cerca('')
-  mostra('Kubly', [h('input', { type: 'search', placeholder: 'Dove ho messo il trapano?', ariaLabel: 'Cerca', oninput: (e) => cerca(e.target.value) }),
+  mostra('Kubly', [avvisoCopia(), h('input', { type: 'search', placeholder: 'Dove ho messo il trapano?', ariaLabel: 'Cerca', oninput: (e) => cerca(e.target.value) }),
     h('button', { className: 'testo', onclick: () => vai('#/usi') }, '💡 Cerca per utilizzo'), elenco],
     { indietro: false, azioni: [h('button', { className: 'testo', onclick: () => vai('#/scansiona') }, 'Scansiona QR')] })
 }
@@ -265,6 +265,7 @@ function vistaLuogo(id) {
   const altri = palesi().filter((o) => o.posto !== id)
   const vuoto = !figli(id).length && !oggetti.some((o) => o.posto === id)
   mostra(l.nome, [
+    avvisoCopia(),
     l.foto && ingrandisci(l.foto),
     h('p', null, `${TIPI[l.tipo][0]} · ${dove(id)}`),
     figli(id).length > 0 && [h('h3', null, 'Dentro ci sono'), figli(id).map(rigaLuogo)],
@@ -766,23 +767,48 @@ function altro() {
     },
   })
   mostra('Altro', [
-    sezioneAccount(),
     h('h3', null, 'Copia su file'),
+    h('p', null, ultimaCopia() ? `Ultima copia: ${new Date(ultimaCopia()).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}` : 'Non hai ancora salvato nessuna copia.'),
     h('p', null, nuvola.chi() ? 'Una copia in più, da tenere dove vuoi. Contiene anche i preziosi, in chiaro.' : 'I dati stanno solo in questo telefono. Se togli l’icona, cancelli i dati del browser o cambi telefono si perdono: salva ogni tanto una copia. La copia contiene anche i preziosi, in chiaro.'),
     h('div', { className: 'fila' },
-      h('button', {
-        className: 'pieno', onclick: () => {
-          if (oggetti.some((o) => o.segreto) && !sbloccato) return avvisa('Prima sblocca i Preziosi.')
-          const url = URL.createObjectURL(new Blob([JSON.stringify({ luoghi, oggetti })], { type: 'application/json' }))
-          h('a', { href: url, download: `kubly-${new Date().toISOString().slice(0, 10)}.json` }).click()
-          setTimeout(() => URL.revokeObjectURL(url), 10000)
-        },
-      }, 'Salva copia'),
+      h('button', { className: 'pieno', onclick: salvaCopia }, 'Salva copia'),
       h('button', { onclick: () => { scegliendoFile = true; carica.click() } }, 'Importa', carica)),
+    sezioneAccount(),
     h('h3', null, 'Metti Kubly sulla schermata Home'),
+    h('p', null, 'Prima di togliere l’icona salva sempre una copia: togliendola si cancellano i dati.'),
     h('p', null, 'iPhone (Safari): Condividi → «Aggiungi alla schermata Home». Android (Chrome): menu ⋮ → «Installa app».'),
   ], { indietro: false })
 }
+
+// ---------- salvataggio su file ----------
+const ultimaCopia = () => Number(localStorage.getItem('kubly-copia')) || 0
+const daSalvare = () => oggetti.length > 0 && (!ultimaCopia() || [...luoghi, ...oggetti, ...cestino].some((x) => (x.mod || 0) > ultimaCopia()))
+
+async function salvaCopia() {
+  if (oggetti.some((o) => o.segreto) && !sbloccato) { avvisa('Prima sblocca i Preziosi, poi salva la copia.'); return vai('#/preziosi') }
+  const quando = Date.now()
+  const d = new Date()
+  const due = (n) => String(n).padStart(2, '0')
+  const nome = `kubly-${d.getFullYear()}-${due(d.getMonth() + 1)}-${due(d.getDate())}-${due(d.getHours())}${due(d.getMinutes())}.json`
+  const file = new File([JSON.stringify({ luoghi, oggetti })], nome, { type: 'application/json' })
+  // Sull'iPhone si passa dal foglio «Condividi → Salva su File»; altrove si scarica.
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }) } catch (e) {
+      if (e.name !== 'AbortError') avvisa('Salvataggio non riuscito')
+      return
+    }
+  } else {
+    const url = URL.createObjectURL(file)
+    h('a', { href: url, download: nome }).click()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
+  localStorage.setItem('kubly-copia', String(quando))
+  disegna()
+}
+
+const avvisoCopia = () => daSalvare() && h('div', { className: 'scheda' }, h('div', null,
+  h('b', null, 'Modifiche non salvate'), h('small', null, 'Salva la copia e scegli «Salva su File».')),
+  h('button', { className: 'pieno', style: 'flex:none', onclick: salvaCopia }, 'Salva'))
 
 // ---------- account e copia online ----------
 function sezioneAccount() {
