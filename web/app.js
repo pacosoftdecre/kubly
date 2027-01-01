@@ -159,6 +159,11 @@ function scegliCategoria(d) {
   return box
 }
 
+const campiUso = (d) => [
+  campo('A cosa serve, in che occasione', h('textarea', { value: d.uso || '', rows: 3, placeholder: 'es. Tagliare tubi e barre di metallo', oninput: (e) => { d.uso = e.target.value } })),
+  campo('Perché l’ho preso', h('textarea', { value: d.motivo || '', rows: 2, placeholder: 'es. Comprato per montare le mensole', oninput: (e) => { d.motivo = e.target.value } })),
+]
+
 // ---------- foto ----------
 async function riduci(file) {
   const immagine = await createImageBitmap(file, { imageOrientation: 'from-image' })
@@ -206,13 +211,14 @@ function home() {
       return
     }
     const trovati = palesi().filter((o) => {
-      const t = piano([o.nome, o.dettagli, o.categoria, o.sottocategoria, o.etichette.join(' '), dove(o.posto)].join(' '))
+      const t = piano([o.nome, o.dettagli, o.categoria, o.sottocategoria, o.uso, o.motivo, o.etichette.join(' '), dove(o.posto)].join(' '))
       return parole.every((p) => t.includes(p))
     })
     elenco.replaceChildren(h('h3', null, `${trovati.length} risultati`), ...trovati.map(rigaOggetto))
   }
   cerca('')
-  mostra('Kubly', [h('input', { type: 'search', placeholder: 'Dove ho messo il trapano?', ariaLabel: 'Cerca', oninput: (e) => cerca(e.target.value) }), elenco],
+  mostra('Kubly', [h('input', { type: 'search', placeholder: 'Dove ho messo il trapano?', ariaLabel: 'Cerca', oninput: (e) => cerca(e.target.value) }),
+    h('button', { className: 'testo', onclick: () => vai('#/usi') }, '💡 Cerca per utilizzo'), elenco],
     { indietro: false, azioni: [h('button', { className: 'testo', onclick: () => vai('#/scansiona') }, 'Scansiona QR')] })
 }
 
@@ -303,6 +309,7 @@ async function compilaConAi(righe) {
       if (r.categoria === 'Altro') { r.categoria = dati.categoria; r.sottocategoria = dati.sottocategoria || '' }
       r.etichette ||= dati.etichette.join(', ')
       r.dettagli ||= dati.dettagli
+      r.uso ||= dati.uso || ''
       fatte++
     } catch { return avvisa('Serve la connessione per usare l’AI') }
   }
@@ -310,7 +317,7 @@ async function compilaConAi(righe) {
 }
 
 // ---------- inserimento in 3 passi ----------
-const rigaBozza = (foto = null) => ({ id: nuovoId(), nome: '', foto, quantita: 1, categoria: 'Altro', sottocategoria: '', etichette: '', dettagli: '', preferito: false, somma: false, posto: undefined })
+const rigaBozza = (foto = null) => ({ id: nuovoId(), nome: '', foto, quantita: 1, categoria: 'Altro', sottocategoria: '', etichette: '', dettagli: '', uso: '', motivo: '', preferito: false, somma: false, posto: undefined })
 
 function aggiungi(postoIniziale, segreto) {
   bozza ||= { passo: 1, righe: [], posto: postoIniziale || '', segreto }
@@ -403,6 +410,7 @@ function aggiungi(postoIniziale, segreto) {
           scegliCategoria(r),
           campo('Etichette, separate da virgola', h('input', { value: r.etichette, placeholder: 'Documenti, Viaggio', oninput: (e) => { r.etichette = e.target.value } })),
           campo('Descrizione', h('textarea', { value: r.dettagli, rows: 2, oninput: (e) => { r.dettagli = e.target.value } })),
+          campiUso(r),
           spunta('★ Preferito', r.preferito, (v) => { r.preferito = v })))
       }),
       spunta('🔒 Sono preziosi (nascosti dietro il PIN)', b.segreto, (v) => { b.segreto = v; disegna() }),
@@ -416,7 +424,7 @@ function aggiungi(postoIniziale, segreto) {
               const doppio = r.somma && stessoNome(r.nome, b.segreto)
               await salva('oggetti', oggetti, doppio
                 ? { ...doppio, quantita: doppio.quantita + quantita }
-                : { id: r.id, nome: r.nome.trim(), foto: r.foto, quantita, categoria: r.categoria, sottocategoria: r.sottocategoria || indizio(r), etichette: separa(r.etichette), dettagli: r.dettagli, preferito: r.preferito, segreto: b.segreto, posto: r.posto ?? b.posto, creato: Date.now() })
+                : { id: r.id, nome: r.nome.trim(), foto: r.foto, quantita, categoria: r.categoria, sottocategoria: r.sottocategoria || indizio(r), etichette: separa(r.etichette), dettagli: r.dettagli, uso: r.uso, motivo: r.motivo, preferito: r.preferito, segreto: b.segreto, posto: r.posto ?? b.posto, creato: Date.now() })
             }
             avvisa(`Salvati: ${b.righe.length}`)
             const meta = b.segreto ? '#/preziosi' : b.posto ? `#/luogo/${b.posto}` : '#/'
@@ -468,6 +476,28 @@ function vistaCategoria(c) {
   ])
 }
 
+// ---------- cerca per utilizzo ----------
+function vistaUsi() {
+  const vuote = ['devo', 'voglio', 'vorrei', 'posso', 'serve', 'cosa', 'qualcosa', 'per', 'con', 'che', 'una', 'uno', 'gli', 'del', 'della', 'dei', 'fare', 'come', 'quando', 'nel', 'nella', 'nei', 'sul', 'sulla', 'dal', 'dalla', 'alla', 'sono', 'mio', 'mia']
+  const elenco = h('div')
+  const cerca = (testo) => {
+    // Le prime lettere bastano: «tagliare» trova anche «taglio».
+    const parole = piano(testo).split(/[^a-z0-9]+/).filter((p) => p.length > 2 && !vuote.includes(p)).map((p) => p.slice(0, 5))
+    const testi = palesi().map((o) => [o, piano([o.uso, o.motivo, o.nome, o.dettagli, o.sottocategoria, o.etichette.join(' ')].join(' '))])
+    let trovati = testi.filter(([o, t]) => (parole.length ? parole.every((p) => t.includes(p)) : o.uso || o.motivo))
+    const parziali = parole.length > 1 && !trovati.length
+    if (parziali) trovati = testi.filter(([, t]) => parole.some((p) => t.includes(p)))
+    const senza = palesi().filter((o) => !o.uso && !o.motivo)
+    elenco.replaceChildren(...[
+      h('h3', null, parole.length ? `${trovati.length} ${trovati.length === 1 ? 'risultato' : 'risultati'}${parziali ? ' (solo in parte)' : ''}` : 'Con un utilizzo scritto'),
+      trovati.map(([o]) => [rigaOggetto(o), (o.uso || o.motivo) && h('p', null, o.uso || o.motivo)]),
+      !parole.length && senza.length > 0 && [h('h3', null, `Da completare · ${senza.length}`), h('p', null, 'Apri un oggetto, tocca Modifica e scrivi a cosa serve.'), senza.map(rigaOggetto)],
+    ].flat(Infinity).filter(Boolean))
+  }
+  cerca('')
+  mostra('A cosa ti serve?', [h('input', { type: 'search', placeholder: 'es. tagliare il ferro', ariaLabel: 'Cerca per utilizzo', oninput: (e) => cerca(e.target.value) }), elenco])
+}
+
 // ---------- scheda oggetto ----------
 function vistaOggetto(id) {
   const o = oggetto(id)
@@ -483,6 +513,8 @@ function vistaOggetto(id) {
     h('a', { className: 'scheda', href: o.posto ? `#/luogo/${o.posto}` : `#/modifica/${id}` }, h('div', null, h('small', null, 'Dove si trova'), dove(o.posto)), '›'),
     o.etichette.length > 0 && h('div', { className: 'scheda' }, h('div', null, h('small', null, 'Etichette'), h('div', { className: 'pillole' }, o.etichette.map((t) => h('span', null, t))))),
     h('div', { className: 'scheda' }, h('div', null, h('small', null, unici([o.categoria, o.sottocategoria]).join(' › ')), o.dettagli || 'Nessuna descrizione')),
+    h('div', { className: 'scheda' }, h('div', null, h('small', null, 'A cosa serve'), o.uso || 'Non ancora scritto: tocca Modifica')),
+    o.motivo && h('div', { className: 'scheda' }, h('div', null, h('small', null, 'Perché l’ho preso'), o.motivo)),
     h('button', {
       className: 'testo pericolo', onclick: async () => {
         if (!confirm(`Eliminare «${o.nome}»?`)) return
@@ -502,6 +534,7 @@ function modificaOggetto(id) {
   const d = { ...oggetto(id), testo: oggetto(id).etichette.join(', ') }
   const anteprima = h('div', null, d.foto && h('img', { className: 'foto', src: d.foto, alt: '' }))
   const usa = ([f]) => { d.foto = f; anteprima.replaceChildren(h('img', { className: 'foto', src: f, alt: '' })) }
+  const usoAi = h('div', null, campiUso(d))
   mostra('Modifica', h('form', {
     onsubmit: async (e) => {
       e.preventDefault()
@@ -519,6 +552,16 @@ function modificaOggetto(id) {
   scegliCategoria(d),
   campo('Etichette, separate da virgola', h('input', { value: d.testo, oninput: (e) => { d.testo = e.target.value } })),
   campo('Descrizione', h('textarea', { value: d.dettagli, rows: 3, oninput: (e) => { d.dettagli = e.target.value } })),
+  usoAi,
+  d.foto && h('button', {
+    type: 'button', onclick: async () => {
+      // L'AI riempie solo i campi vuoti: quello che hai scritto tu resta.
+      const r = { foto: d.foto, nome: d.nome, categoria: d.categoria, sottocategoria: d.sottocategoria, etichette: d.testo, dettagli: d.dettagli, uso: d.uso }
+      await compilaConAi([r])
+      d.uso = r.uso
+      usoAi.replaceChildren(...campiUso(d))
+    },
+  }, '✨ Chiedi all’AI a cosa serve'),
   spunta('🔒 Oggetto prezioso', d.segreto, (v) => { d.segreto = v }),
   h('div', { className: 'fila' }, h('button', { className: 'pieno' }, 'Salva'))))
 }
@@ -707,6 +750,7 @@ function disegna() {
     'qr-oggetto': () => vistaQr('o', id),
     scansiona,
     categorie: () => (id ? vistaCategoria(decodeURIComponent(id)) : vistaCategorie()),
+    usi: vistaUsi,
     preziosi,
     altro,
   }

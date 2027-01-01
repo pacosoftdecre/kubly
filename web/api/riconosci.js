@@ -12,8 +12,9 @@ const SCHEMA = {
     sottocategoria: { type: 'string', description: 'Per Utensili: Chiavi esagonali, Chiavi inglesi, Cacciaviti, Pinze, Martelli, Seghe e lame, Lime e raspe, Scalpelli e sgorbie, Pialle, Trapani e punte, Strumenti di misura. Per Elettronica e cavi: Cavi audio, Connettori audio, Cavi computer, Adattatori computer, Cavi video, Alimentatori e caricatori. Stringa vuota se nessuna è adatta.' },
     etichette: { type: 'array', items: { type: 'string' }, description: 'Da una a tre parole utili per cercarlo' },
     dettagli: { type: 'string', description: 'Una frase: colore, marca se leggibile, segni particolari' },
+    uso: { type: 'string', description: 'A cosa serve e in quali occasioni si usa: due o tre frasi semplici, con i verbi che userebbe chi lo cerca (tagliare, avvitare, collegare…) e i materiali o apparecchi. Stringa vuota se l’oggetto non è riconoscibile.' },
   },
-  required: ['nome', 'categoria', 'sottocategoria', 'etichette', 'dettagli'],
+  required: ['nome', 'categoria', 'sottocategoria', 'etichette', 'dettagli', 'uso'],
   additionalProperties: false,
 }
 
