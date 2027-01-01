@@ -12,7 +12,7 @@ const SCHEMA = {
     sottocategoria: { type: 'string', description: 'Per Utensili: Chiavi esagonali, Chiavi inglesi, Cacciaviti, Pinze, Martelli, Seghe e lame, Lime e raspe, Scalpelli e sgorbie, Pialle, Trapani e punte, Strumenti di misura. Per Elettronica e cavi: Cavi audio, Connettori audio, Cavi computer, Adattatori computer, Cavi video, Alimentatori e caricatori. Stringa vuota se nessuna è adatta.' },
     etichette: { type: 'array', items: { type: 'string' }, description: 'Da una a tre parole utili per cercarlo' },
     dettagli: { type: 'string', description: 'Una frase: colore, marca se leggibile, segni particolari' },
-    uso: { type: 'string', description: 'A cosa serve e in quali occasioni si usa: due o tre frasi semplici, con i verbi che userebbe chi lo cerca (tagliare, avvitare, collegare…) e i materiali o apparecchi. Stringa vuota se l’oggetto non è riconoscibile.' },
+    uso: { type: 'string', description: 'A cosa serve e in quali occasioni si usa: due o tre frasi semplici, con i verbi che userebbe chi lo cerca (tagliare, avvitare, collegare…) e i materiali o apparecchi. Per utensili, cavi e connettori di’ anche con cosa si usa: il tipo di viti o dadi (per un giravite Torx, le viti con impronta a stella a sei punte, e dove si trovano di solito), i materiali, le prese. La misura (T10, 5 mm…) solo se si legge sull’oggetto o la scrive il proprietario. Stringa vuota se l’oggetto non è riconoscibile.' },
   },
   required: ['nome', 'categoria', 'sottocategoria', 'etichette', 'dettagli', 'uso'],
   additionalProperties: false,
