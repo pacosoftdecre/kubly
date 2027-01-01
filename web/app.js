@@ -1,5 +1,5 @@
 'use strict'
-// Kubly: dove ho messo le cose. Tutto resta nel telefono (IndexedDB), nessun server.
+// Kubly: dove ho messo le cose. Si lavora sul telefono (IndexedDB); la copia online è in cloud.js.
 
 const TIPI = { spazio: ['Spazio', '🏠'], stanza: ['Stanza', '🛋️'], mobile: ['Mobile', '🗄️'], ripiano: ['Ripiano', '📚'], scatola: ['Scatola', '📦'] }
 const CATEGORIE = ['Utensili', 'Elettronica e cavi', 'Collezioni', 'Casa e cucina', 'Abbigliamento', 'Documenti', 'Sport e tempo libero', 'Preziosi', 'Altro']
@@ -17,6 +17,7 @@ const INDIZI = {
 let db
 let luoghi = []
 let oggetti = []
+let cestino = [] // cose eliminate, per eliminarle anche dalla copia online
 let sbloccato = false
 let scegliendoFile = false
 let bozza = null // inserimento a 3 passi
@@ -26,14 +27,16 @@ let fotocamera = null
 const promessa = (req) => new Promise((ok, no) => { req.onsuccess = () => ok(req.result); req.onerror = () => no(req.error) })
 
 async function apri() {
-  const req = indexedDB.open('kubly', 1)
+  const req = indexedDB.open('kubly', 2)
   req.onupgradeneeded = () => {
-    req.result.createObjectStore('luoghi', { keyPath: 'id' })
-    req.result.createObjectStore('oggetti', { keyPath: 'id' })
+    for (const nome of ['luoghi', 'oggetti', 'cestino']) {
+      if (!req.result.objectStoreNames.contains(nome)) req.result.createObjectStore(nome, { keyPath: 'id' })
+    }
   }
   db = await promessa(req)
   luoghi = await promessa(db.transaction('luoghi').objectStore('luoghi').getAll())
   oggetti = await promessa(db.transaction('oggetti').objectStore('oggetti').getAll())
+  cestino = await promessa(db.transaction('cestino').objectStore('cestino').getAll())
 }
 
 function scrivi(tabella, azione) {
@@ -45,16 +48,49 @@ function scrivi(tabella, azione) {
   })
 }
 
-async function salva(tabella, lista, record) {
+async function metti(tabella, lista, record) {
   await scrivi(tabella, (s) => s.put(record))
   const i = lista.findIndex((x) => x.id === record.id)
   if (i < 0) lista.push(record)
   else lista[i] = record
 }
 
-async function elimina(tabella, lista, id) {
+async function togli(tabella, lista, id) {
   await scrivi(tabella, (s) => s.delete(id))
-  lista.splice(lista.findIndex((x) => x.id === id), 1)
+  const i = lista.findIndex((x) => x.id === id)
+  if (i >= 0) lista.splice(i, 1)
+}
+
+// salva/elimina sono le modifiche fatte qui: datate, e poi copiate online.
+async function salva(tabella, lista, record) {
+  await metti(tabella, lista, { ...record, mod: Date.now() })
+  await togli('cestino', cestino, record.id)
+  nuvola.presto()
+}
+
+async function elimina(tabella, lista, id) {
+  await togli(tabella, lista, id)
+  await metti('cestino', cestino, { id, mod: Date.now() })
+  nuvola.presto()
+}
+
+// Una riga arrivata dalla copia online (se qui nel frattempo non è cambiata).
+async function ricevi(r) {
+  const qui = luogo(r.id) || oggetto(r.id) || cestino.find((c) => c.id === r.id)
+  if (qui && (qui.mod || 0) >= r.aggiornato) return
+  if (r.tipo === 'eliminato') {
+    await togli('luoghi', luoghi, r.id)
+    await togli('oggetti', oggetti, r.id)
+    return metti('cestino', cestino, { id: r.id, mod: r.aggiornato })
+  }
+  await togli('cestino', cestino, r.id)
+  await metti(r.tipo, r.tipo === 'luoghi' ? luoghi : oggetti, { ...r.dati, mod: r.aggiornato })
+}
+
+// Non ridisegnare sotto le dita di chi sta compilando.
+function ridisegnaSeLibero() {
+  const pagina = location.hash.split('/')[1] || ''
+  if (['', 'altro', 'categorie', 'luogo', 'usi', 'oggetto'].includes(pagina) && !document.activeElement?.matches('input, textarea, select')) disegna()
 }
 
 const nuovoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
@@ -730,8 +766,9 @@ function altro() {
     },
   })
   mostra('Altro', [
-    h('h3', null, 'Copia di sicurezza'),
-    h('p', null, 'I dati stanno solo in questo telefono. Se cancelli i dati del browser o cambi telefono si perdono: salva ogni tanto una copia. La copia contiene anche i preziosi, in chiaro.'),
+    sezioneAccount(),
+    h('h3', null, 'Copia su file'),
+    h('p', null, nuvola.chi() ? 'Una copia in più, da tenere dove vuoi. Contiene anche i preziosi, in chiaro.' : 'I dati stanno solo in questo telefono. Se togli l’icona, cancelli i dati del browser o cambi telefono si perdono: salva ogni tanto una copia. La copia contiene anche i preziosi, in chiaro.'),
     h('div', { className: 'fila' },
       h('button', {
         className: 'pieno', onclick: () => {
@@ -745,6 +782,36 @@ function altro() {
     h('h3', null, 'Metti Kubly sulla schermata Home'),
     h('p', null, 'iPhone (Safari): Condividi → «Aggiungi alla schermata Home». Android (Chrome): menu ⋮ → «Installa app».'),
   ], { indietro: false })
+}
+
+// ---------- account e copia online ----------
+function sezioneAccount() {
+  const titolo = h('h3', null, 'Account e copia online')
+  if (!nuvola.attiva) return [titolo, h('p', null, 'Non ancora attiva: va collegato il database di Kubly.')]
+  if (nuvola.chi()) {
+    return [titolo, h('p', null, `Sei entrato come ${nuvola.chi()}. ${nuvola.stato()}`),
+      h('div', { className: 'fila' },
+        h('button', { className: 'pieno', onclick: async () => { await nuvola.allinea(); disegna() } }, 'Aggiorna ora'),
+        h('button', { onclick: () => { if (confirm('Uscire? I dati restano su questo telefono.')) { nuvola.esci(); disegna() } } }, 'Esci'))]
+  }
+  const email = h('input', { type: 'email', required: true, autocomplete: 'username' })
+  const password = h('input', { type: 'password', required: true, minLength: 8, autocomplete: 'current-password' })
+  return [titolo, h('p', null, 'Entra per avere una copia online e ritrovare tutto su un altro telefono. La copia comprende anche i preziosi.'),
+    h('form', {
+      onsubmit: async (e) => {
+        e.preventDefault()
+        const nuovo = e.submitter.value === 'nuovo'
+        e.submitter.disabled = true
+        try {
+          if (nuovo) {
+            if (await nuvola.registra(email.value.trim(), password.value)) avvisa('Apri l’email che ti è arrivata, conferma, poi tocca Entra.')
+            else disegna()
+          } else if (await nuvola.entra(email.value.trim(), password.value)) disegna()
+        } catch (errore) { avvisa(navigator.onLine ? errore.message : 'Serve la connessione') }
+        e.submitter.disabled = false
+      },
+    }, campo('Email', email), campo('Password (almeno 8 caratteri)', password),
+    h('div', { className: 'fila' }, h('button', { className: 'pieno', value: 'entra' }, 'Entra'), h('button', { value: 'nuovo' }, 'Crea account')))]
 }
 
 // ---------- navigazione ----------
@@ -791,8 +858,9 @@ document.addEventListener('visibilitychange', () => {
 })
 
 apri().then(async () => {
-  if (!luoghi.length) await salva('luoghi', luoghi, { id: nuovoId(), nome: 'Casa mia', tipo: 'spazio', genitore: null, foto: null })
+  if (!luoghi.length) await metti('luoghi', luoghi, { id: 'casamia', nome: 'Casa mia', tipo: 'spazio', genitore: null, foto: null })
   navigator.storage?.persist?.()
   disegna()
+  nuvola.allinea()
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js')
 }).catch(() => mostra('Kubly', h('p', null, 'Non riesco ad aprire l’archivio. Sei in navigazione privata?'), { indietro: false }))
