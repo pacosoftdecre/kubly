@@ -480,13 +480,15 @@ function vistaCategoria(c) {
 function vistaUsi() {
   const vuote = ['devo', 'voglio', 'vorrei', 'posso', 'serve', 'cosa', 'qualcosa', 'per', 'con', 'che', 'una', 'uno', 'gli', 'del', 'della', 'dei', 'fare', 'come', 'quando', 'nel', 'nella', 'nei', 'sul', 'sulla', 'dal', 'dalla', 'alla', 'sono', 'mio', 'mia']
   const elenco = h('div')
+  const simili = { ferro: 'metal', accia: 'metal' }
+  const trova = (t, p) => t.includes(p) || (simili[p] && t.includes(simili[p]))
   const cerca = (testo) => {
     // Le prime lettere bastano: «tagliare» trova anche «taglio».
     const parole = piano(testo).split(/[^a-z0-9]+/).filter((p) => p.length > 2 && !vuote.includes(p)).map((p) => p.slice(0, 5))
-    const testi = palesi().map((o) => [o, piano([o.uso, o.motivo, o.nome, o.dettagli, o.sottocategoria, o.etichette.join(' ')].join(' '))])
-    let trovati = testi.filter(([o, t]) => (parole.length ? parole.every((p) => t.includes(p)) : o.uso || o.motivo))
+    const testi = palesi().map((o) => [o, piano([o.uso, o.motivo, o.nome, o.sottocategoria, o.etichette.join(' ')].join(' '))])
+    let trovati = testi.filter(([o, t]) => (parole.length ? parole.every((p) => trova(t, p)) : o.uso || o.motivo))
     const parziali = parole.length > 1 && !trovati.length
-    if (parziali) trovati = testi.filter(([, t]) => parole.some((p) => t.includes(p)))
+    if (parziali) trovati = testi.filter(([, t]) => parole.some((p) => trova(t, p)))
     const senza = palesi().filter((o) => !o.uso && !o.motivo)
     elenco.replaceChildren(...[
       h('h3', null, parole.length ? `${trovati.length} ${trovati.length === 1 ? 'risultato' : 'risultati'}${parziali ? ' (solo in parte)' : ''}` : 'Con un utilizzo scritto'),
@@ -698,6 +700,15 @@ function altro() {
         const copia = JSON.parse(await e.target.files[0].text())
         const buoni = (l) => Array.isArray(l) && l.every((x) => typeof x.id === 'string' && typeof x.nome === 'string')
         if (!buoni(copia.luoghi) || !buoni(copia.oggetti) || !copia.luoghi.every((l) => TIPI[l.tipo]) || !copia.oggetti.every((o) => Array.isArray(o.etichette))) throw new Error('formato')
+        if (copia.usi) {
+          // File di soli utilizzi: riempie i campi vuoti e non tocca altro.
+          const da = oggetti.filter((o) => !o.uso && typeof copia.usi[o.id] === 'string')
+          if (!da.length) return avvisa('Nessun oggetto da completare.')
+          if (!confirm(`Scrivere a cosa servono ${da.length} oggetti?`)) return
+          for (const o of da) await salva('oggetti', oggetti, { ...o, uso: copia.usi[o.id] })
+          avvisa(`Completati: ${da.length}`)
+          return disegna()
+        }
         if (!confirm(`Importare ${copia.oggetti.length} oggetti e ${copia.luoghi.length} posti? Quelli con lo stesso codice vengono sostituiti.`)) return
         for (const l of copia.luoghi) await salva('luoghi', luoghi, l)
         for (const o of copia.oggetti) await salva('oggetti', oggetti, o)
